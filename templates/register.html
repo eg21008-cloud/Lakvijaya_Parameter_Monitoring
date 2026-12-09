@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Create Account — Lakvijaya 6kV Monitoring{% endblock %}
+
+{% block content %}
+<div style="max-width: 460px; margin: 30px auto;">
+    <div class="card">
+        <h2 style="margin-top: 0;">Create Staff Account</h2>
+        <p class="muted">Register as a plant technician/trainee. An Admin can upgrade your role if needed.</p>
+
+        <form method="POST" action="{{ url_for('register') }}">
+            <div style="margin-bottom: 12px;">
+                <label for="full_name">Full Name</label>
+                <input type="text" id="full_name" name="full_name" required placeholder="e.g. Kamal Perera">
+            </div>
+
+            <div style="margin-bottom: 12px;">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" required placeholder="e.g. kperera">
+            </div>
+
+            <div style="margin-bottom: 12px;">
+                <label for="password">Password (min 6 characters)</label>
+                <input type="password" id="password" name="password" required minlength="6">
+            </div>
+
+            <div style="margin-bottom: 16px;">
+                <label for="confirm_password">Confirm Password</label>
+                <input type="password" id="confirm_password" name="confirm_password" required minlength="6">
+            </div>
+
+            <button type="submit" class="btn btn-accent" style="width: 100%;">Create Account</button>
+        </form>
+
+        <div style="margin-top: 14px; text-align:center;">
+            <span class="muted">Already have an account?</span>
+            <a href="{{ url_for('login') }}"><strong>Sign In →</strong></a>
+        </div>
+    </div>
+</div>
+{% endblock %}

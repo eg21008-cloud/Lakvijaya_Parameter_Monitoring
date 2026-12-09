@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: lakvijaya-parameter-monitoring
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # One worker so the live-update (SSE) notifications are shared;
+    # threads handle concurrent users and open live streams.
+    startCommand: gunicorn app:app --worker-class gthread --workers 1 --threads 32 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /login
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.1"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: FLASK_DEBUG
+        value: "0"
+      - key: DATABASE_URL
+        sync: false   # paste your Neon connection string in the Render dashboard
+      - key: PUBLIC_BASE_URL
+        sync: false   # e.g. https://lakvijaya-parameter-monitoring.onrender.com (used in QR codes)

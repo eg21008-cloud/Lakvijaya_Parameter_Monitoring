@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}My Profile — Lakvijaya 6kV Monitoring{% endblock %}
+
+{% block content %}
+<div style="max-width: 520px; margin: 24px auto;">
+    <div class="card">
+        <h2 style="margin-top:0;">My Account Profile</h2>
+        <p class="muted">
+            Username: <code>{{ current_user.username }}</code> •
+            Role: <span class="badge badge-unit">{{ current_user.role }}</span>
+        </p>
+
+        <form method="POST" action="{{ url_for('profile') }}">
+            <div style="margin-bottom:12px;">
+                <label for="full_name">Full Name</label>
+                <input type="text" id="full_name" name="full_name" value="{{ current_user.full_name }}" required>
+            </div>
+            <div style="margin-bottom:12px;">
+                <label for="new_password">New Password (leave blank to keep current)</label>
+                <input type="password" id="new_password" name="new_password" minlength="6" placeholder="Optional">
+            </div>
+            <div style="margin-bottom:16px;">
+                <label for="confirm_password">Confirm New Password</label>
+                <input type="password" id="confirm_password" name="confirm_password" minlength="6" placeholder="Repeat new password">
+            </div>
+            <button type="submit" class="btn btn-primary">Save Profile</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

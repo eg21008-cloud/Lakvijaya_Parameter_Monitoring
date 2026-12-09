@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}{{ group.group_name }} — Lakvijaya 6kV Monitoring{% endblock %}
+
+{% block content %}
+<div class="card" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
+    <div>
+        <div class="muted"><a href="{{ url_for('home', dept=selected_dept, unit=selected_unit) }}">← Back to Dashboard</a></div>
+        <h2 style="margin:4px 0 0;">{{ group.group_name }} <span class="badge badge-6kv">6kV</span>
+            {% if selected_dept_label %}
+                <span class="badge {{ 'badge-elec' if selected_dept == 'electrical' else 'badge-mech' }}">{{ selected_dept_label }}</span>
+            {% endif %}
+        </h2>
+        <div class="muted">Select Model A or B for a Unit to log daily maintenance, view QR code, or inspect live parameter trends.</div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a href="{{ url_for('group_detail', group_id=group.id, dept=selected_dept) }}" class="btn btn-sm {{ 'btn-primary' if not selected_unit else 'btn-outline' }}">All 3 Units</a>
+        {% for u in [1, 2, 3] %}
+            <a href="{{ url_for('group_detail', group_id=group.id, unit=u, dept=selected_dept) }}" class="btn btn-sm {{ 'btn-primary' if selected_unit == u else 'btn-outline' }}">Unit {{ u }}</a>
+        {% endfor %}
+        <a href="{{ url_for('qr_labels', group_id=group.id, unit=selected_unit) }}" class="btn btn-sm btn-accent">QR Labels</a>
+    </div>
+</div>
+
+<div class="grid">
+    {% for eq in equipments %}
+        {% set latest = latest_by_eq.get(eq.id) %}
+        <div class="card" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:space-between;">
+            <div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                    <div>
+                        <span class="badge badge-unit">Unit {{ eq.unit_no }}</span>
+                        <span class="badge badge-6kv">{{ eq.voltage_kv }}</span>
+                    </div>
+                    <img src="{{ url_for('equipment_qr_png', equipment_id=eq.id) }}" alt="QR {{ eq.tag_no }}" style="width:58px; height:58px; border:1px solid var(--border); border-radius:6px;">
+                </div>
+                <h3 style="margin:0 0 4px;">{{ eq.name }}</h3>
+                <div class="muted" style="margin-bottom:10px;">Tag: <code>{{ eq.tag_no }}</code> • {{ eq.location }}</div>
+
+                {% if latest %}
+                    <div style="background:#f6f9fc; border-radius:8px; padding:10px; font-size:0.84rem; margin-bottom:12px;">
+                        <strong>Latest ({{ latest.logged_at.strftime('%Y-%m-%d %H:%M') }}):</strong> {{ latest.work_type }}<br>
+                        <span class="muted">{{ latest.description }}</span>
+                    </div>
+                {% else %}
+                    <div class="muted" style="margin-bottom:12px;">No updates recorded yet.</div>
+                {% endif %}
+            </div>
+            <div style="display:flex; gap:8px;">
+                <a href="{{ url_for('equipment_detail', equipment_id=eq.id, dept=selected_dept) }}" class="btn btn-primary" style="flex:1;">Open &amp; Update</a>
+                <a href="{{ url_for('equipment_qr_png', equipment_id=eq.id) }}" target="_blank" class="btn btn-outline">QR</a>
+            </div>
+        </div>
+    {% endfor %}
+</div>
+
+{% if current_user.is_authenticated and current_user.role in ('engineer', 'admin') %}
+<div class="card" style="margin-top:18px;">
+    <h3 style="margin-top:0;">Add Another 6kV Equipment to {{ group.group_name }}</h3>
+    <form method="POST" action="{{ url_for('add_equipment') }}" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; align-items:end;">
+        <input type="hidden" name="group_id" value="{{ group.id }}">
+        <div>
+            <label>Unit</label>
+            <select name="unit_no" required>
+                <option value="1">Unit 1</option>
+                <option value="2">Unit 2</option>
+                <option value="3">Unit 3</option>
+            </select>
+        </div>
+        <div>
+            <label>Unique Tag No</label>
+            <input type="text" name="tag_no" required placeholder="e.g. U1-ID-FAN-B">
+        </div>
+        <div>
+            <label>Equipment Name</label>
+            <input type="text" name="name" required placeholder="e.g. Unit 1 - ID Fan B">
+        </div>
+        <div>
+            <label>Location</label>
+            <input type="text" name="location" placeholder="e.g. Unit 1 6kV Bus">
+        </div>
+        <div>
+            <button type="submit" class="btn btn-accent" style="width:100%;">+ Add 6kV Equipment</button>
+        </div>
+    </form>
+</div>
+{% endif %}
+{% endblock %}

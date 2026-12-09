@@ -1,0 +1,333 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — Lakvijaya 6kV Monitoring{% endblock %}
+
+{% block content %}
+<div class="card" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px;">
+    <div>
+        <h2 style="margin:0 0 4px;">6kV Auxiliaries Maintenance Dashboard</h2>
+        <div class="muted">
+            3 Units • {{ groups|length }} Pump &amp; Fan Systems • {{ total_equipments }} 6kV Equipments (A &amp; B) • {{ total_logs }} Logged Updates
+        </div>
+    </div>
+    <div style="display:flex; flex-wrap:wrap; gap:8px;">
+        {% if flow_step > 1 %}
+            <a href="{{ url_for('home') }}" class="btn btn-sm btn-outline">Home</a>
+        {% endif %}
+        <a href="{{ url_for('qr_labels', unit=selected_unit, group_id=selected_group.id if selected_group else None) }}" class="btn btn-sm btn-accent">Print QR Stickers</a>
+    </div>
+</div>
+
+{% if flow_step == 1 %}
+<div class="card">
+    <h3 style="margin:0 0 14px;">Select Maintenance</h3>
+
+    <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));">
+        {% for d in dept_cards %}
+            <div class="choice-card {{ 'choice-card-electrical' if d.key == 'electrical' else 'choice-card-mechanical' }}">
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                        <h3 style="margin:0; color:{{ '#1e3a8a' if d.key == 'electrical' else '#115e59' }};">{{ d.label }}</h3>
+                        <span class="badge {{ 'badge-elec' if d.key == 'electrical' else 'badge-mech' }}">{{ d.maintenance_type }}</span>
+                    </div>
+                    <p class="muted" style="margin:0 0 12px;">
+                        {% if d.key == 'electrical' %}
+                            6kV motors, switchgear, insulation resistance (IR / Megger), winding temperatures, and motor current checks.
+                        {% else %}
+                            6kV pumps and fans, bearing temperatures, vibration checks, lubrication / greasing, and mechanical alignment.
+                        {% endif %}
+                    </p>
+                    <p class="muted" style="margin:0 0 14px; font-size:0.83rem;">
+                        {% if d.latest_log %}
+                            Last {{ d.maintenance_type }} log: <strong>{{ d.latest_log.logged_at.strftime('%Y-%m-%d %H:%M') }}</strong>
+                            ({{ d.latest_log.equipment.tag_no }})
+                        {% else %}
+                            No {{ d.maintenance_type }} logs recorded yet.
+                        {% endif %}
+                    </p>
+                </div>
+                <a href="{{ url_for('home', dept=d.key) }}" class="btn" style="width:100%; background:{{ '#1d4ed8' if d.key == 'electrical' else '#0f766e' }}; color:#fff;">
+                    {{ d.label }} →
+                </a>
+            </div>
+        {% endfor %}
+    </div>
+</div>
+
+{% elif flow_step == 2 %}
+<div class="card">
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+        <div>
+            <div class="muted"><a href="{{ url_for('home') }}">← Back</a></div>
+            <h3 style="margin:4px 0 2px;">Choose Unit</h3>
+            <div class="muted"><span class="badge {{ 'badge-elec' if selected_dept == 'electrical' else 'badge-mech' }}">{{ selected_dept_label }}</span></div>
+        </div>
+    </div>
+
+    <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));">
+        {% for u in unit_cards %}
+            <div class="choice-card">
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                        <h3 style="margin:0;">Unit {{ u.unit_no }}</h3>
+                        <span class="badge badge-unit">300 MW</span>
+                    </div>
+                    <p class="muted" style="margin:0 0 10px;">
+                        {{ u.equipment_count }} 6kV Equipments ({{ groups|length }} systems × Models A &amp; B)
+                    </p>
+                    <p class="muted" style="margin:0 0 14px; font-size:0.83rem;">
+                        {% if u.latest_log %}
+                            Last {{ selected_maintenance_type }} update: <strong>{{ u.latest_log.logged_at.strftime('%Y-%m-%d %H:%M') }}</strong>
+                            ({{ u.latest_log.equipment.group.group_name }})
+                        {% else %}
+                            No {{ selected_maintenance_type }} updates for Unit {{ u.unit_no }} yet.
+                        {% endif %}
+                    </p>
+                </div>
+                <a href="{{ url_for('home', dept=selected_dept, unit=u.unit_no) }}" class="btn btn-primary" style="width:100%;">
+                    Unit {{ u.unit_no }} →
+                </a>
+            </div>
+        {% endfor %}
+    </div>
+</div>
+
+{% elif flow_step == 3 %}
+<div class="card">
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+        <div>
+            <div class="muted">
+                <a href="{{ url_for('home', dept=selected_dept) }}">← Back to Units</a>
+            </div>
+            <h3 style="margin:4px 0 2px;">6kV Pumps &amp; Fans — Unit {{ selected_unit }}</h3>
+            <div class="muted">
+                <span class="badge {{ 'badge-elec' if selected_dept == 'electrical' else 'badge-mech' }}">{{ selected_dept_label }}</span>
+                <span class="badge badge-unit">Unit {{ selected_unit }}</span>
+            </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            {% for u in [1, 2, 3] %}
+                <a href="{{ url_for('home', dept=selected_dept, unit=u) }}" class="btn btn-sm {{ 'btn-primary' if selected_unit == u else 'btn-outline' }}">Unit {{ u }}</a>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="grid">
+        {% for item in group_cards %}
+            {% set g = item.group %}
+            <div class="choice-card">
+                <div>
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
+                        <h3 style="margin:0;">
+                            <a href="{{ url_for('home', dept=selected_dept, unit=selected_unit, group_id=g.id) }}">{{ g.group_name }}</a>
+                        </h3>
+                        <span class="badge badge-6kv">6kV</span>
+                    </div>
+                    <p class="muted" style="margin:0 0 12px;">
+                        {% if item.latest_log %}
+                            Last {{ selected_maintenance_type }} update: <strong>{{ item.latest_log.logged_at.strftime('%Y-%m-%d %H:%M') }}</strong>
+                            ({{ item.latest_log.work_type }})
+                        {% else %}
+                            No {{ selected_maintenance_type }} logs recorded yet.
+                        {% endif %}
+                    </p>
+                    <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;">
+                        {% for eq in item.equipments %}
+                            <a href="{{ url_for('equipment_detail', equipment_id=eq.id, dept=selected_dept) }}" class="btn btn-sm btn-outline" title="Open {{ eq.tag_no }}">
+                                {{ eq.name.replace('Unit ' ~ eq.unit_no ~ ' - ', '') }}
+                            </a>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border); padding-top:10px;">
+                    <span class="muted">{{ item.equipments|length }} Models • {{ g.parameters|length }} Params</span>
+                    <a href="{{ url_for('home', dept=selected_dept, unit=selected_unit, group_id=g.id) }}" class="btn btn-sm btn-primary">Choose A / B →</a>
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+</div>
+
+{% else %}
+<div class="card">
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
+        <div>
+            <div class="muted">
+                <a href="{{ url_for('home', dept=selected_dept, unit=selected_unit) }}">← Back to 6kV Pumps &amp; Fans</a>
+            </div>
+            <h3 style="margin:4px 0 2px;">{{ selected_group.group_name }} — Choose Model (A or B)</h3>
+            <div class="muted">
+                <span class="badge {{ 'badge-elec' if selected_dept == 'electrical' else 'badge-mech' }}">{{ selected_dept_label }}</span>
+                <span class="badge badge-unit">Unit {{ selected_unit }}</span>
+                <span class="badge badge-6kv">{{ selected_group.group_name }}</span>
+            </div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            {% for u in [1, 2, 3] %}
+                <a href="{{ url_for('home', dept=selected_dept, unit=u, group_id=selected_group.id) }}" class="btn btn-sm {{ 'btn-primary' if selected_unit == u else 'btn-outline' }}">Unit {{ u }}</a>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));">
+        {% for item in model_cards %}
+            {% set eq = item.equipment %}
+            {% set latest = item.latest_log %}
+            <div class="choice-card">
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                        <div>
+                            <span class="badge badge-unit">Unit {{ eq.unit_no }}</span>
+                            <span class="badge badge-6kv">{{ eq.voltage_kv }}</span>
+                            {% if item.model_label in ('A', 'B') %}
+                                <span class="badge badge-ok">Model {{ item.model_label }}</span>
+                            {% endif %}
+                        </div>
+                        <img src="{{ url_for('equipment_qr_png', equipment_id=eq.id) }}" alt="QR {{ eq.tag_no }}" style="width:58px; height:58px; border:1px solid var(--border); border-radius:6px;">
+                    </div>
+                    <h3 style="margin:0 0 4px;">{{ eq.name }}</h3>
+                    <div class="muted" style="margin-bottom:10px;">Tag: <code>{{ eq.tag_no }}</code> • {{ eq.location }}</div>
+
+                    {% if latest %}
+                        <div style="background:#f6f9fc; border-radius:8px; padding:10px; font-size:0.84rem; margin-bottom:14px;">
+                            <strong>Latest {{ latest.maintenance_type }} ({{ latest.logged_at.strftime('%Y-%m-%d %H:%M') }}):</strong> {{ latest.work_type }}<br>
+                            <span class="muted">{{ latest.description }}</span>
+                        </div>
+                    {% else %}
+                        <div class="muted" style="margin-bottom:14px;">No {{ selected_maintenance_type }} updates recorded yet for {{ eq.name }}.</div>
+                    {% endif %}
+                </div>
+                <div style="display:flex; gap:8px;">
+                    <a href="{{ url_for('equipment_detail', equipment_id=eq.id, dept=selected_dept) }}" class="btn btn-accent" style="flex:1;">
+                        Log Maintenance →
+                    </a>
+                    <a href="{{ url_for('equipment_qr_png', equipment_id=eq.id) }}" target="_blank" class="btn btn-outline">QR</a>
+                </div>
+            </div>
+        {% else %}
+            <p class="muted">No equipment models found for Unit {{ selected_unit }} in {{ selected_group.group_name }}.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<div class="card">
+    <h3 style="margin-top:0;">Recent Maintenance Updates</h3>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Unit / Tag</th>
+                    <th>Work Type &amp; Description</th>
+                    <th>Parameters (1–6)</th>
+                    <th>Updated By</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="live-feed-body">
+                {% for log in recent_logs %}
+                    <tr>
+                        <td>{{ log.logged_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                        <td>
+                            <span class="badge badge-unit">Unit {{ log.equipment.unit_no }}</span>
+                            {% if log.maintenance_type and log.maintenance_type != 'General' %}
+                                <span class="badge {{ 'badge-elec' if log.maintenance_type == 'Electrical' else 'badge-mech' }}">{{ log.maintenance_type }}</span>
+                            {% endif %}
+                            <br>
+                            <a href="{{ url_for('equipment_detail', equipment_id=log.equipment.id, dept=selected_dept) }}"><strong>{{ log.equipment.name }}</strong></a><br>
+                            <small class="muted"><code>{{ log.equipment.tag_no }}</code></small>
+                        </td>
+                        <td>
+                            <strong>{{ log.work_type }}</strong><br>
+                            <span class="muted">{{ log.description }}</span>
+                        </td>
+                        <td>
+                            {% for r in log.readings|sort(attribute='parameter.display_order') %}
+                                <span style="display:inline-block; margin-right:8px;">
+                                    <small class="muted">{{ r.parameter.param_name }}:</small> <strong>{{ r.value }}</strong>{{ r.parameter.unit }}
+                                </span>
+                            {% endfor %}
+                        </td>
+                        <td>
+                            {{ log.created_by }}
+                            {% if log.updated_by %}
+                                <br><span class="badge badge-edit">Edited by {{ log.updated_by }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{{ url_for('edit_log', log_id=log.id) }}" class="btn btn-sm btn-outline">Edit</a>
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr><td colspan="6" class="muted" style="text-align:center;">No maintenance updates yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const selectedDept = {{ selected_dept|tojson }};
+const selectedUnit = {{ selected_unit|tojson }};
+const selectedGroupId = {{ (selected_group.id if selected_group else None)|tojson }};
+
+function buildLiveUrl() {
+    const params = new URLSearchParams();
+    if (selectedDept) params.set("dept", selectedDept);
+    if (selectedUnit) params.set("unit", selectedUnit);
+    if (selectedGroupId) params.set("group_id", selectedGroupId);
+    return "/api/dashboard/live?" + params.toString();
+}
+
+function renderLiveFeed(feed) {
+    const tbody = document.getElementById("live-feed-body");
+    if (!feed || feed.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;">No maintenance updates yet.</td></tr>';
+        return;
+    }
+    tbody.innerHTML = feed.map(item => {
+        const readingsHtml = item.readings.map(r =>
+            `<span style="display:inline-block; margin-right:8px;"><small class="muted">${r.name}:</small> <strong>${r.value}</strong>${r.unit || ""}</span>`
+        ).join("");
+        const editBadge = item.updated_by ? `<br><span class="badge badge-edit">Edited by ${item.updated_by}</span>` : "";
+        let mtypeBadge = "";
+        if (item.maintenance_type && item.maintenance_type !== "General") {
+            const cls = item.maintenance_type === "Electrical" ? "badge-elec" : "badge-mech";
+            mtypeBadge = ` <span class="badge ${cls}">${item.maintenance_type}</span>`;
+        }
+        const eqUrl = selectedDept ? `${item.equipment_url}?dept=${encodeURIComponent(selectedDept)}` : item.equipment_url;
+        return `
+            <tr>
+                <td>${item.logged_at}</td>
+                <td>
+                    <span class="badge badge-unit">Unit ${item.unit_no}</span>${mtypeBadge}<br>
+                    <a href="${eqUrl}"><strong>${item.equipment_name}</strong></a><br>
+                    <small class="muted"><code>${item.tag_no}</code></small>
+                </td>
+                <td><strong>${item.work_type}</strong><br><span class="muted">${item.description}</span></td>
+                <td>${readingsHtml}</td>
+                <td>${item.created_by}${editBadge}</td>
+                <td><a href="${item.edit_url}" class="btn btn-sm btn-outline">Edit</a></td>
+            </tr>
+        `;
+    }).join("");
+}
+
+async function refreshLiveFeed() {
+    try {
+        const resp = await fetch(buildLiveUrl());
+        if (!resp.ok) return;
+        const data = await resp.json();
+        renderLiveFeed(data.feed);
+    } catch (err) {
+        console.error("Live refresh error:", err);
+    }
+}
+
+window.addEventListener("lakvijaya:live-update", function() {
+    refreshLiveFeed();
+});
+</script>
+{% endblock %}

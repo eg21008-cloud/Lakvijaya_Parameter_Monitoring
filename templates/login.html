@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Sign In — Lakvijaya 6kV Monitoring{% endblock %}
+
+{% block content %}
+<div style="max-width: 460px; margin: 30px auto;">
+    <div class="card">
+        <h2 style="margin-top: 0;">Plant Staff Sign In</h2>
+        <p class="muted">Sign in to log daily 6kV maintenance works, edit records, or open the Admin Panel.</p>
+
+        <form method="POST" action="{{ url_for('login') }}">
+            <input type="hidden" name="next" value="{{ next_url }}">
+
+            <div style="margin-bottom: 14px;">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" required autofocus placeholder="e.g. admin, engineer, or technician">
+            </div>
+
+            <div style="margin-bottom: 16px;">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" required placeholder="Enter password">
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="width: 100%;">Sign In</button>
+        </form>
+
+        <div style="margin-top: 14px; text-align:center;">
+            <span class="muted">New trainee or staff member?</span>
+            <a href="{{ url_for('register') }}"><strong>Create an account →</strong></a>
+        </div>
+
+        <div style="margin-top: 16px; padding: 12px; background: #f6f9fc; border-radius: 8px; font-size: 0.84rem;">
+            <strong>Default Accounts:</strong><br>
+            • <strong>Admin:</strong> <code>admin</code> / <code>admin123</code> (Admin Panel, add components, parameters &amp; users)<br>
+            • <strong>Engineer:</strong> <code>engineer</code> / <code>engineer123</code> (Rename parameters, add equipments &amp; edit logs)<br>
+            • <strong>Technician:</strong> <code>technician</code> / <code>tech123</code> (Log &amp; edit daily maintenance)
+        </div>
+    </div>
+</div>
+{% endblock %}

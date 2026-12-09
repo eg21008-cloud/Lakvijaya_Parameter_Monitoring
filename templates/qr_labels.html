@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Printable 6kV QR Stickers — Lakvijaya Monitoring{% endblock %}
+
+{% block content %}
+<div class="card no-print">
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
+        <div>
+            <h2 style="margin:0 0 4px;">6kV Equipment QR Code Stickers</h2>
+            <div class="muted">Print these QR stickers and place them on the 6kV switchgear panels or field motors.</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="{{ url_for('qr_labels') }}" class="btn btn-sm {{ 'btn-primary' if not selected_unit else 'btn-outline' }}">All Units</a>
+            {% for u in [1, 2, 3] %}
+                <a href="{{ url_for('qr_labels', unit=u, group_id=selected_group) }}" class="btn btn-sm {{ 'btn-primary' if selected_unit == u else 'btn-outline' }}">Unit {{ u }}</a>
+            {% endfor %}
+            <button type="button" class="btn btn-sm btn-accent" onclick="window.print()">Print QR Sheet</button>
+        </div>
+    </div>
+
+    {% if host_is_local %}
+        <div class="flash flash-warning" style="margin-top:12px; margin-bottom:0;">
+            <strong>Mobile Scan Tip:</strong> You opened this page via <code>localhost</code> / <code>127.0.0.1</code>.
+            For phones on Wi-Fi to scan these QR codes, open this page using your PC's LAN IP (e.g. <code>http://192.168.x.x:5000/qr-labels</code>) or set <code>PUBLIC_BASE_URL</code> in <code>.env</code> before printing!
+        </div>
+    {% endif %}
+</div>
+
+<div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap:14px;">
+    {% for item in items %}
+        {% set eq = item.equipment %}
+        <div class="card" style="margin-bottom:0; text-align:center; page-break-inside:avoid;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <span class="badge badge-unit">Unit {{ eq.unit_no }}</span>
+                <span class="badge badge-6kv">{{ eq.voltage_kv }}</span>
+            </div>
+            <img src="{{ url_for('equipment_qr_png', equipment_id=eq.id) }}" alt="QR {{ eq.tag_no }}" style="width:150px; height:150px; margin:6px auto; display:block;">
+            <div style="font-weight:700; font-size:0.95rem;">{{ eq.name }}</div>
+            <div style="font-size:0.82rem; color:var(--muted);">{{ eq.group.group_name }}</div>
+            <div style="font-size:0.84rem; margin:2px 0;"><code>{{ eq.tag_no }}</code></div>
+            <div class="muted" style="font-size:0.74rem; word-break:break-all;">{{ item.scan_url }}</div>
+            <div class="no-print" style="margin-top:8px;">
+                <a href="{{ url_for('equipment_detail', equipment_id=eq.id) }}" class="btn btn-sm btn-outline" style="width:100%;">Open Form</a>
+            </div>
+        </div>
+    {% endfor %}
+</div>
+{% endblock %}

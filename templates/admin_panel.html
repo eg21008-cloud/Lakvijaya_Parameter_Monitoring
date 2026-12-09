@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+{% block title %}Admin Panel — Lakvijaya 6kV Monitoring{% endblock %}
+
+{% block content %}
+<div class="card" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px;">
+    <div>
+        <h2 style="margin:0 0 4px;">System Administration Panel</h2>
+        <div class="muted">
+            Manage component groups, 6kV equipments, monitoring parameters, and user accounts.
+        </div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <a href="#components" class="btn btn-sm btn-outline">Components</a>
+        <a href="#parameters" class="btn btn-sm btn-outline">Parameters</a>
+        <a href="#users" class="btn btn-sm btn-outline">User Accounts</a>
+        <a href="{{ url_for('qr_labels') }}" class="btn btn-sm btn-accent">QR Labels</a>
+    </div>
+</div>
+
+<!-- Database & Summary Status -->
+<div class="card">
+    <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+        <div>
+            <h3 style="margin:0 0 4px;">Database Connection Status</h3>
+            <div class="muted">
+                Active Engine: <strong>{{ db_status.backend }}</strong> • Target: <code>{{ db_status.target }}</code>
+                {% if db_status.connected %}
+                    <span class="badge badge-ok" style="margin-left:6px;">Connected</span>
+                {% else %}
+                    <span class="badge badge-warn" style="margin-left:6px;">Disconnected</span>
+                {% endif %}
+            </div>
+            {% if db_status.error %}
+                <div class="flash flash-danger" style="margin-top:8px;">{{ db_status.error }}</div>
+            {% endif %}
+        </div>
+        <div style="display:flex; gap:14px; flex-wrap:wrap; text-align:center;">
+            <div><strong style="font-size:1.2rem;">{{ db_status.counts.groups }}</strong><br><small class="muted">Groups</small></div>
+            <div><strong style="font-size:1.2rem;">{{ db_status.counts.equipments }}</strong><br><small class="muted">Components</small></div>
+            <div><strong style="font-size:1.2rem;">{{ db_status.counts.parameters }}</strong><br><small class="muted">Parameters</small></div>
+            <div><strong style="font-size:1.2rem;">{{ db_status.counts.users }}</strong><br><small class="muted">Users</small></div>
+            <div><strong style="font-size:1.2rem;">{{ db_status.counts.logs }}</strong><br><small class="muted">Logs</small></div>
+        </div>
+    </div>
+</div>
+
+<!-- SECTION 1: COMPONENTS & EQUIPMENTS -->
+<div id="components" class="card">
+    <h3 style="margin-top:0;">1. Manage Components &amp; 6kV Equipments</h3>
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap:16px; margin-bottom:18px;">
+        <div style="padding:14px; border:1px solid var(--border); border-radius:10px; background:#fafcff;">
+            <h4 style="margin:0 0 10px;">Add New Equipment Group / System</h4>
+            <form method="POST" action="{{ url_for('admin_create_group') }}">
+                <div style="margin-bottom:10px;">
+                    <label for="group_name">Group / System Name</label>
+                    <input type="text" id="group_name" name="group_name" required placeholder="e.g. Coal Mill or Ash Pump">
+                </div>
+                <div style="margin-bottom:8px; display:flex; gap:14px; flex-wrap:wrap; font-size:0.86rem;">
+                    <label style="display:inline-flex; align-items:center; gap:6px; font-weight:normal;">
+                        <input type="checkbox" name="create_units" value="1" checked style="width:auto;"> Auto-create Units 1, 2 &amp; 3
+                    </label>
+                    <label style="display:inline-flex; align-items:center; gap:6px; font-weight:normal;">
+                        <input type="checkbox" name="create_params" value="1" checked style="width:auto;"> Auto-create Parameter 1–6
+                    </label>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">+ Add Equipment Group</button>
+            </form>
+        </div>
+
+        <div style="padding:14px; border:1px solid var(--border); border-radius:10px; background:#fafcff;">
+            <h4 style="margin:0 0 10px;">Add New 6kV Component</h4>
+            <form method="POST" action="{{ url_for('admin_create_equipment') }}">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:8px;">
+                    <div>
+                        <label>Equipment Group</label>
+                        <select name="group_id" required>
+                            {% for g in groups %}
+                                <option value="{{ g.id }}">{{ g.group_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label>Unit</label>
+                        <select name="unit_no" required>
+                            <option value="all">All 3 Units (1, 2 &amp; 3)</option>
+                            <option value="1">Unit 1</option>
+                            <option value="2">Unit 2</option>
+                            <option value="3">Unit 3</option>
+                        </select>
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:8px;">
+                    <div>
+                        <label>Tag Code</label>
+                        <input type="text" name="tag_no" required placeholder="e.g. ID-FAN-B-6KV">
+                    </div>
+                    <div>
+                        <label>Component Name</label>
+                        <input type="text" name="name" required placeholder="e.g. ID Fan B">
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 2fr; gap:8px; margin-bottom:10px;">
+                    <div>
+                        <label>Voltage</label>
+                        <input type="text" name="voltage_kv" value="6kV">
+                    </div>
+                    <div>
+                        <label>Location</label>
+                        <input type="text" name="location" placeholder="e.g. 6kV Switchgear Room">
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-accent btn-sm">+ Add Component</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Unit</th>
+                    <th>Group</th>
+                    <th>Tag No</th>
+                    <th>Name</th>
+                    <th>Voltage</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for eq in equipments %}
+                    <tr>
+                        <td><span class="badge badge-unit">Unit {{ eq.unit_no }}</span></td>
+                        <td>{{ eq.group.group_name }}</td>
+                        <td><code>{{ eq.tag_no }}</code></td>
+                        <td>{{ eq.name }}</td>
+                        <td><span class="badge badge-6kv">{{ eq.voltage_kv }}</span></td>
+                        <td style="display:flex; gap:6px;">
+                            <a href="{{ url_for('equipment_detail', equipment_id=eq.id) }}" class="btn btn-sm btn-outline">Open</a>
+                            <a href="{{ url_for('equipment_qr_png', equipment_id=eq.id) }}" target="_blank" class="btn btn-sm btn-outline">QR</a>
+                            <form method="POST" action="{{ url_for('admin_delete_equipment', equipment_id=eq.id) }}" onsubmit="return confirm('Delete component {{ eq.tag_no }}?');" style="margin:0;">
+                                <button type="submit" class="btn btn-sm btn-outline" style="color:#c62828;">Delete</button>
+                            </form>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- SECTION 2: PARAMETERS -->
+<div id="parameters" class="card">
+    <h3 style="margin-top:0;">2. Manage Monitoring Parameters</h3>
+
+    <div style="padding:14px; border:1px solid var(--border); border-radius:10px; background:#fafcff; margin-bottom:16px;">
+        <h4 style="margin:0 0 10px;">Add New Parameter to an Equipment Group</h4>
+        <form method="POST" action="{{ url_for('admin_create_parameter') }}" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px; align-items:end;">
+            <div>
+                <label>Equipment Group</label>
+                <select name="group_id" required>
+                    {% for g in groups %}
+                        <option value="{{ g.id }}">{{ g.group_name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label>Parameter Name</label>
+                <input type="text" name="param_name" required placeholder="e.g. Motor Current">
+            </div>
+            <div>
+                <label>Unit</label>
+                <input type="text" name="unit" placeholder="e.g. A, °C, mm/s">
+            </div>
+            <div>
+                <label>Min Limit</label>
+                <input type="number" step="any" name="min_limit" placeholder="Optional">
+            </div>
+            <div>
+                <label>Max Limit</label>
+                <input type="number" step="any" name="max_limit" placeholder="Optional">
+            </div>
+            <div>
+                <button type="submit" class="btn btn-accent" style="width:100%;">+ Add Parameter</button>
+            </div>
+        </form>
+    </div>
+
+    <form method="POST" action="{{ url_for('admin_update_parameters') }}">
+        {% for g in groups %}
+            <h4 style="margin:14px 0 6px;">{{ g.group_name }} ({{ g.parameters|length }} parameters)</h4>
+            <div class="table-wrap" style="margin-bottom:10px;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width:50px;">#</th>
+                            <th>Parameter Name</th>
+                            <th style="width:120px;">Unit</th>
+                            <th style="width:110px;">Min</th>
+                            <th style="width:110px;">Max</th>
+                            <th style="width:80px;">Active</th>
+                            <th style="width:90px;">Delete</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in g.parameters %}
+                            <tr>
+                                <td>{{ p.display_order }}</td>
+                                <td><input type="text" name="name_{{ p.id }}" value="{{ p.param_name }}" required></td>
+                                <td><input type="text" name="unit_{{ p.id }}" value="{{ p.unit }}" placeholder="Unit"></td>
+                                <td><input type="number" step="any" name="min_{{ p.id }}" value="{{ p.min_limit if p.min_limit is not none else '' }}"></td>
+                                <td><input type="number" step="any" name="max_{{ p.id }}" value="{{ p.max_limit if p.max_limit is not none else '' }}"></td>
+                                <td style="text-align:center;">
+                                    <input type="checkbox" name="active_{{ p.id }}" value="1" {{ 'checked' if p.is_active else '' }} style="width:auto;">
+                                </td>
+                                <td>
+                                    <button type="submit" formaction="{{ url_for('admin_delete_parameter', param_id=p.id) }}" formmethod="POST" class="btn btn-sm btn-outline" style="color:#c62828;" onclick="return confirm('Delete parameter {{ p.param_name }}?');">Delete</button>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endfor %}
+        <button type="submit" class="btn btn-primary">Save Parameter Changes</button>
+    </form>
+</div>
+
+<!-- SECTION 3: USER ACCOUNTS -->
+<div id="users" class="card">
+    <h3 style="margin-top:0;">3. Manage User Accounts &amp; Roles</h3>
+
+    <div style="padding:14px; border:1px solid var(--border); border-radius:10px; background:#fafcff; margin-bottom:16px;">
+        <h4 style="margin:0 0 10px;">Create New User Account</h4>
+        <form method="POST" action="{{ url_for('admin_create_user') }}" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:10px; align-items:end;">
+            <div>
+                <label>Full Name</label>
+                <input type="text" name="full_name" required placeholder="e.g. Nimal Silva">
+            </div>
+            <div>
+                <label>Username</label>
+                <input type="text" name="username" required placeholder="e.g. nsilva">
+            </div>
+            <div>
+                <label>Password (min 6)</label>
+                <input type="password" name="password" required minlength="6" placeholder="Initial password">
+            </div>
+            <div>
+                <label>Role</label>
+                <select name="role">
+                    <option value="technician">Technician</option>
+                    <option value="engineer">Engineer</option>
+                    <option value="admin">Admin</option>
+                </select>
+            </div>
+            <div>
+                <button type="submit" class="btn btn-accent" style="width:100%;">+ Create User</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Username</th>
+                    <th>Full Name</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Reset Password</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in users %}
+                    <tr>
+                        <td>{{ u.id }}</td>
+                        <td><code>{{ u.username }}</code></td>
+                        <td>{{ u.full_name }}</td>
+                        <td>
+                            <form method="POST" action="{{ url_for('admin_update_user', user_id=u.id) }}" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:0;">
+                                <select name="role" style="width:auto;">
+                                    <option value="technician" {{ 'selected' if u.role == 'technician' else '' }}>technician</option>
+                                    <option value="engineer" {{ 'selected' if u.role == 'engineer' else '' }}>engineer</option>
+                                    <option value="admin" {{ 'selected' if u.role == 'admin' else '' }}>admin</option>
+                                </select>
+                        </td>
+                        <td>
+                                <label style="display:inline-flex; align-items:center; gap:5px; margin:0; font-weight:normal;">
+                                    <input type="checkbox" name="is_active" value="1" {{ 'checked' if u.is_active else '' }} style="width:auto;">
+                                    {{ 'Active' if u.is_active else 'Disabled' }}
+                                </label>
+                        </td>
+                        <td>
+                                <input type="password" name="new_password" placeholder="Optional new password" style="min-width:150px;">
+                        </td>
+                        <td style="display:flex; gap:6px; align-items:center;">
+                                <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                            </form>
+                            {% if u.id != current_user.id %}
+                                <form method="POST" action="{{ url_for('admin_delete_user', user_id=u.id) }}" onsubmit="return confirm('Delete user {{ u.username }}?');" style="margin:0;">
+                                    <button type="submit" class="btn btn-sm btn-outline" style="color:#c62828;">Delete</button>
+                                </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

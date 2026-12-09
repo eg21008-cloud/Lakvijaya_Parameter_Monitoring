@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Configure 6 Parameters — Lakvijaya Monitoring{% endblock %}
+
+{% block content %}
+<div class="card">
+    <h2 style="margin:0 0 4px;">Configure 6 Parameters per Equipment Group</h2>
+    <p class="muted" style="margin:0;">
+        Currently set as <strong>Parameter 1 – 6</strong>. Engineers can rename them anytime (e.g., <em>Motor Current (A)</em>, <em>Winding Temp (°C)</em>, <em>DE Bearing Temp (°C)</em>, <em>Vibration (mm/s)</em>, <em>IR Value (MΩ)</em>) and set normal limits.
+    </p>
+</div>
+
+<form method="POST" action="{{ url_for('parameters_settings') }}">
+    {% for group in groups %}
+        <div class="card">
+            <h3 style="margin-top:0;">{{ group.group_name }} <span class="badge badge-6kv">6kV</span></h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width:60px;">#</th>
+                            <th>Parameter Name</th>
+                            <th style="width:140px;">Unit</th>
+                            <th style="width:130px;">Min Limit</th>
+                            <th style="width:130px;">Max Limit</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for param in group.parameters|sort(attribute='display_order') %}
+                            <tr>
+                                <td><strong>{{ param.display_order }}</strong></td>
+                                <td>
+                                    <input type="text" name="name_{{ param.id }}" value="{{ param.param_name }}" required {{ 'disabled' if current_user.role not in ('engineer', 'admin') else '' }}>
+                                </td>
+                                <td>
+                                    <input type="text" name="unit_{{ param.id }}" value="{{ param.unit }}" placeholder="A, °C, mm/s" {{ 'disabled' if current_user.role not in ('engineer', 'admin') else '' }}>
+                                </td>
+                                <td>
+                                    <input type="number" step="any" name="min_{{ param.id }}" value="{{ param.min_limit if param.min_limit is not none else '' }}" placeholder="Optional" {{ 'disabled' if current_user.role not in ('engineer', 'admin') else '' }}>
+                                </td>
+                                <td>
+                                    <input type="number" step="any" name="max_{{ param.id }}" value="{{ param.max_limit if param.max_limit is not none else '' }}" placeholder="Optional" {{ 'disabled' if current_user.role not in ('engineer', 'admin') else '' }}>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    {% endfor %}
+
+    {% if current_user.role in ('engineer', 'admin') %}
+        <button type="submit" class="btn btn-primary">Save All Parameter Configurations</button>
+        {% if current_user.role == 'admin' %}
+            <a href="{{ url_for('admin_panel') }}#parameters" class="btn btn-accent" style="margin-left:8px;">Add / Delete Parameters in Admin Panel</a>
+        {% endif %}
+    {% else %}
+        <div class="flash flash-info">Signed in as <strong>{{ current_user.role }}</strong>. Sign in as an <strong>engineer</strong> or <strong>admin</strong> to modify parameter names or limits.</div>
+    {% endif %}
+</form>
+{% endblock %}

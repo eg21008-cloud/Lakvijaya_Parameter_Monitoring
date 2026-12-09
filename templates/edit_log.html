@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Edit Maintenance Log #{{ log.id }} — Lakvijaya 6kV Monitoring{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="muted">
+        <a href="{{ url_for('equipment_detail', equipment_id=equipment.id) }}">← Back to {{ equipment.tag_no }}</a>
+    </div>
+    <h2 style="margin:6px 0 4px;">Edit Maintenance Record #{{ log.id }}</h2>
+    <div class="muted">
+        {{ equipment.name }} (<code>{{ equipment.tag_no }}</code>) • Originally logged by <strong>{{ log.created_by }}</strong> on {{ log.logged_at.strftime('%Y-%m-%d %H:%M') }}
+    </div>
+</div>
+
+<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:18px; align-items:start;">
+    <div class="card" style="margin-bottom:0;">
+        <h3 style="margin-top:0;">Update Maintenance Work &amp; 6 Parameters</h3>
+        <form method="POST" action="{{ url_for('edit_log', log_id=log.id) }}">
+            <div style="margin-bottom:10px;">
+                <label for="maintenance_type">Maintenance Type</label>
+                <select id="maintenance_type" name="maintenance_type">
+                    {% for mopt in ['Electrical', 'Mechanical', 'General'] %}
+                        <option value="{{ mopt }}" {{ 'selected' if log.maintenance_type == mopt else '' }}>{{ mopt }}{% if mopt != 'General' %} Maintenance{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                <div>
+                    <label for="work_type">Maintenance Activity</label>
+                    <select id="work_type" name="work_type">
+                        {% for option in ['Daily Inspection', 'Preventive Maintenance', 'Breakdown / Corrective', 'Lubrication / Greasing', '6kV IR / Megger Test', 'Vibration / Temp Check'] %}
+                            <option value="{{ option }}" {{ 'selected' if log.work_type == option else '' }}>{{ option }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="status">Status</label>
+                    <select id="status" name="status">
+                        {% for st in ['Completed', 'In Progress', 'Needs Follow-up'] %}
+                            <option value="{{ st }}" {{ 'selected' if log.status == st else '' }}>{{ st }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div style="margin-bottom:10px;">
+                <label for="description">Maintenance Work Description</label>
+                <textarea id="description" name="description" rows="3" required>{{ log.description }}</textarea>
+            </div>
+
+            <div style="margin-bottom:12px;">
+                <label for="remarks">Remarks</label>
+                <input type="text" id="remarks" name="remarks" value="{{ log.remarks or '' }}">
+            </div>
+
+            <h4 style="margin:12px 0 8px; border-top:1px solid var(--border); padding-top:10px;">Parameter Values</h4>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:12px;">
+                {% for param in parameters %}
+                    {% set reading = readings_map.get(param.id) %}
+                    <div>
+                        <label for="param_{{ param.id }}">
+                            {{ param.param_name }}{% if param.unit %} ({{ param.unit }}){% endif %}
+                        </label>
+                        <input
+                            type="number"
+                            step="any"
+                            id="param_{{ param.id }}"
+                            name="param_{{ param.id }}"
+                            value="{{ reading.value if reading else '' }}"
+                            required
+                        >
+                    </div>
+                {% endfor %}
+            </div>
+
+            <div style="margin-bottom:14px;">
+                <label for="edit_note">Reason for Edit (Audit Note)</label>
+                <input type="text" id="edit_note" name="edit_note" placeholder="e.g. Corrected meter reading or added follow-up remarks">
+            </div>
+
+            <div style="display:flex; gap:10px;">
+                <button type="submit" class="btn btn-primary" style="flex:1;">Save Changes</button>
+                <a href="{{ url_for('equipment_detail', equipment_id=equipment.id) }}" class="btn btn-outline">Cancel</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="card" style="margin-bottom:0;">
+        <h3 style="margin-top:0;">Edit Audit History</h3>
+        <p class="muted">Every edit made to this record is tracked with user, timestamp, and before/after values.</p>
+        {% if log.edits %}
+            {% for edit in log.edits %}
+                <div style="border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:10px; background:#fafcff;">
+                    <div style="display:flex; justify-content:space-between; gap:8px;">
+                        <strong>{{ edit.edited_by }}</strong>
+                        <span class="muted">{{ edit.edited_at.strftime('%Y-%m-%d %H:%M') }}</span>
+                    </div>
+                    {% if edit.edit_note %}
+                        <div class="muted" style="margin:4px 0;">Reason: {{ edit.edit_note }}</div>
+                    {% endif %}
+                    <ul style="margin:6px 0 0; padding-left:18px; font-size:0.84rem;">
+                        {% for field, diff in edit.changes.items() %}
+                            <li><strong>{{ field }}:</strong> <code>{{ diff.old }}</code> → <code>{{ diff.new }}</code></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endfor %}
+        {% else %}
+            <div class="muted">No edits have been made to this record yet.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

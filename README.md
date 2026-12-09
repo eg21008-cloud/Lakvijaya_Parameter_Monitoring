@@ -1,1 +1,0 @@
-# Lakvijaya_Parameter_Monitoring
