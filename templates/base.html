@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Lakvijaya 6kV Monitoring{% endblock %}</title>
     <style>
         :root {
-            --navy: #244768;
+            --name-color: var(--amber) --navy: #244768;
             --navy-light: #36648b;
             --accent: #2e7d7b;
             --amber: #c63b3b;
@@ -20,6 +21,7 @@
             --border: rgba(139, 173, 207, 0.55);
             --card-top: transparent;
         }
+
         body.theme-electrical {
             --navy: #143673;
             --navy-light: #1d4ed8;
@@ -29,6 +31,7 @@
             --border: rgba(59, 130, 246, 0.36);
             --card-top: #1d4ed8;
         }
+
         body.theme-mechanical {
             --navy: #0f443f;
             --navy-light: #0f766e;
@@ -38,12 +41,17 @@
             --border: rgba(20, 184, 166, 0.38);
             --card-top: #0f766e;
         }
-        * { box-sizing: border-box; }
+
+        * {
+            box-sizing: border-box;
+        }
+
         body {
             margin: 0;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
             background-color: var(--bg);
-            background-image: var(--bg-tint), url("{{ url_for('static', filename='images/lakvijaya-bg.jpg') }}");
+            background-image: var(--bg-tint),
+            url("{{ url_for('static', filename='images/lakvijaya-bg.jpg') }}");
             background-size: cover;
             background-position: center center;
             background-attachment: fixed;
@@ -51,8 +59,16 @@
             line-height: 1.45;
             min-height: 100vh;
         }
-        a { color: var(--navy-light); text-decoration: none; }
-        a:hover { text-decoration: underline; }
+
+        a {
+            color: var(--navy-light);
+            text-decoration: none;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
         .topbar {
             background: var(--topbar-bg);
             color: #fff;
@@ -66,27 +82,34 @@
             position: relative;
             z-index: 50;
         }
+
         .brand {
             display: flex;
             flex-direction: column;
         }
+
         .brand-title {
             font-size: 1.15rem;
             font-weight: 700;
             color: #fff;
             text-decoration: none;
         }
+
         .brand-sub {
             font-size: 0.8rem;
             color: rgba(255, 255, 255, 0.82);
         }
+
         .nav-links {
             display: flex;
             flex-wrap: wrap;
             align-items: center;
             gap: 10px;
         }
-        .nav-links > a, .nav-badge, .notif-btn {
+
+        .nav-links>a,
+        .nav-badge,
+        .notif-btn {
             color: #fff;
             font-size: 0.88rem;
             padding: 6px 12px;
@@ -100,14 +123,18 @@
             z-index: 60;
             white-space: nowrap;
         }
-        .nav-links > a:hover, .notif-btn:hover {
+
+        .nav-links>a:hover,
+        .notif-btn:hover {
             background: rgba(255, 255, 255, 0.25);
         }
+
         .notif-wrap {
             position: relative;
             display: inline-flex;
             align-items: center;
         }
+
         .notif-btn {
             display: inline-flex;
             align-items: center;
@@ -115,6 +142,7 @@
             padding: 6px 10px;
             position: relative;
         }
+
         .notif-badge {
             background: #e11d48;
             color: #fff;
@@ -129,6 +157,7 @@
             justify-content: center;
             line-height: 1;
         }
+
         .notif-popover {
             display: none;
             position: absolute;
@@ -144,9 +173,11 @@
             z-index: 999;
             overflow: hidden;
         }
+
         .notif-popover.open {
             display: block;
         }
+
         .notif-header {
             display: flex;
             align-items: center;
@@ -157,10 +188,12 @@
             font-weight: 700;
             font-size: 0.9rem;
         }
+
         .notif-list {
             max-height: 340px;
             overflow-y: auto;
         }
+
         .notif-item {
             display: block;
             padding: 10px 14px;
@@ -169,22 +202,28 @@
             text-decoration: none;
             border-left: 4px solid #3b82f6;
         }
+
         .notif-item:hover {
             background: #f4f8fc;
             text-decoration: none;
         }
+
         .notif-item.unread {
             background: #eff6ff;
         }
+
         .notif-item.sev-danger {
             border-left-color: #dc2626;
         }
+
         .notif-item.sev-warning {
             border-left-color: #d97706;
         }
+
         .notif-item.sev-info {
             border-left-color: var(--navy-light);
         }
+
         .notif-toast {
             position: fixed;
             right: 18px;
@@ -199,13 +238,21 @@
             z-index: 300;
             display: none;
         }
-        .notif-toast.sev-danger { border-left-color: #dc2626; }
-        .notif-toast.sev-warning { border-left-color: #d97706; }
+
+        .notif-toast.sev-danger {
+            border-left-color: #dc2626;
+        }
+
+        .notif-toast.sev-warning {
+            border-left-color: #d97706;
+        }
+
         .container {
             max-width: 1220px;
             margin: 22px auto;
             padding: 0 16px 40px;
         }
+
         .card {
             background: var(--card);
             backdrop-filter: blur(8px);
@@ -217,11 +264,13 @@
             box-shadow: 0 4px 16px rgba(18, 43, 68, 0.10);
             margin-bottom: 18px;
         }
+
         .grid {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
             gap: 16px;
         }
+
         .btn {
             display: inline-flex;
             align-items: center;
@@ -235,13 +284,44 @@
             cursor: pointer;
             text-decoration: none;
         }
-        .btn-primary { background: var(--navy-light); color: #fff; }
-        .btn-primary:hover { background: var(--navy); text-decoration: none; }
-        .btn-accent { background: var(--accent); color: #fff; }
-        .btn-accent:hover { filter: brightness(0.92); text-decoration: none; }
-        .btn-outline { background: rgba(255, 255, 255, 0.92); color: var(--navy-light); border: 1px solid var(--border); }
-        .btn-outline:hover { background: #f4f7fb; text-decoration: none; }
-        .btn-sm { padding: 5px 10px; font-size: 0.82rem; border-radius: 6px; }
+
+        .btn-primary {
+            background: var(--navy-light);
+            color: #fff;
+        }
+
+        .btn-primary:hover {
+            background: var(--navy);
+            text-decoration: none;
+        }
+
+        .btn-accent {
+            background: var(--accent);
+            color: #fff;
+        }
+
+        .btn-accent:hover {
+            filter: brightness(0.92);
+            text-decoration: none;
+        }
+
+        .btn-outline {
+            background: rgba(255, 255, 255, 0.92);
+            color: var(--navy-light);
+            border: 1px solid var(--border);
+        }
+
+        .btn-outline:hover {
+            background: #f4f7fb;
+            text-decoration: none;
+        }
+
+        .btn-sm {
+            padding: 5px 10px;
+            font-size: 0.82rem;
+            border-radius: 6px;
+        }
+
         .badge {
             display: inline-block;
             padding: 3px 9px;
@@ -249,13 +329,45 @@
             font-size: 0.76rem;
             font-weight: 700;
         }
-        .badge-6kv { background: #fff3e0; color: #b7410e; border: 1px solid #ffd8b0; }
-        .badge-unit { background: #e3f2fd; color: #0d47a1; }
-        .badge-ok { background: #e8f5e9; color: #1b5e20; }
-        .badge-warn { background: #ffebee; color: #b71c1c; }
-        .badge-edit { background: #ede7f6; color: #4a148c; }
-        .badge-elec { background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; }
-        .badge-mech { background: #ccfbf1; color: #115e59; border: 1px solid #5eead4; }
+
+        .badge-6kv {
+            background: #fff3e0;
+            color: #b7410e;
+            border: 1px solid #ffd8b0;
+        }
+
+        .badge-unit {
+            background: #e3f2fd;
+            color: #0d47a1;
+        }
+
+        .badge-ok {
+            background: #e8f5e9;
+            color: #1b5e20;
+        }
+
+        .badge-warn {
+            background: #ffebee;
+            color: #b71c1c;
+        }
+
+        .badge-edit {
+            background: #ede7f6;
+            color: #4a148c;
+        }
+
+        .badge-elec {
+            background: #dbeafe;
+            color: #1e40af;
+            border: 1px solid #93c5fd;
+        }
+
+        .badge-mech {
+            background: #ccfbf1;
+            color: #115e59;
+            border: 1px solid #5eead4;
+        }
+
         .choice-card {
             border: 2px solid var(--border);
             border-radius: 12px;
@@ -266,29 +378,35 @@
             justify-content: space-between;
             transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
         }
+
         .choice-card:hover {
             border-color: var(--navy-light);
             box-shadow: 0 6px 18px rgba(15, 44, 77, 0.14);
             transform: translateY(-2px);
         }
+
         .choice-card-electrical {
             border-color: #93c5fd;
             border-top: 4px solid #1d4ed8;
             background: linear-gradient(180deg, rgba(239, 246, 255, 0.96) 0%, rgba(255, 255, 255, 0.95) 100%);
         }
+
         .choice-card-electrical:hover {
             border-color: #1d4ed8;
             box-shadow: 0 8px 22px rgba(29, 78, 216, 0.18);
         }
+
         .choice-card-mechanical {
             border-color: #5eead4;
             border-top: 4px solid #0f766e;
             background: linear-gradient(180deg, rgba(240, 253, 250, 0.96) 0%, rgba(255, 255, 255, 0.95) 100%);
         }
+
         .choice-card-mechanical:hover {
             border-color: #0f766e;
             box-shadow: 0 8px 22px rgba(15, 118, 110, 0.18);
         }
+
         .live-dot {
             display: inline-block;
             width: 9px;
@@ -298,11 +416,24 @@
             margin-right: 6px;
             animation: pulse 1.6s infinite;
         }
+
         @keyframes pulse {
-            0% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.45; transform: scale(1.2); }
-            100% { opacity: 1; transform: scale(1); }
+            0% {
+                opacity: 1;
+                transform: scale(1);
+            }
+
+            50% {
+                opacity: 0.45;
+                transform: scale(1.2);
+            }
+
+            100% {
+                opacity: 1;
+                transform: scale(1);
+            }
         }
+
         .flash {
             padding: 11px 15px;
             border-radius: 8px;
@@ -310,11 +441,34 @@
             font-size: 0.92rem;
             border: 1px solid transparent;
         }
-        .flash-success { background: #e8f5e9; color: #1b5e20; border-color: #c8e6c9; }
-        .flash-danger { background: #ffebee; color: #b71c1c; border-color: #ffcdd2; }
-        .flash-warning { background: #fff8e1; color: #8d6e00; border-color: #ffecb3; }
-        .flash-info { background: #e3f2fd; color: #0d47a1; border-color: #bbdefb; }
-        input, select, textarea {
+
+        .flash-success {
+            background: #e8f5e9;
+            color: #1b5e20;
+            border-color: #c8e6c9;
+        }
+
+        .flash-danger {
+            background: #ffebee;
+            color: #b71c1c;
+            border-color: #ffcdd2;
+        }
+
+        .flash-warning {
+            background: #fff8e1;
+            color: #8d6e00;
+            border-color: #ffecb3;
+        }
+
+        .flash-info {
+            background: #e3f2fd;
+            color: #0d47a1;
+            border-color: #bbdefb;
+        }
+
+        input,
+        select,
+        textarea {
             width: 100%;
             padding: 9px 11px;
             border: 1px solid #c9d5e3;
@@ -323,11 +477,15 @@
             font-family: inherit;
             background: #fff;
         }
-        input:focus, select:focus, textarea:focus {
+
+        input:focus,
+        select:focus,
+        textarea:focus {
             outline: none;
             border-color: var(--navy-light);
             box-shadow: 0 0 0 2px rgba(26, 69, 117, 0.14);
         }
+
         label {
             display: block;
             font-size: 0.84rem;
@@ -335,24 +493,36 @@
             margin-bottom: 4px;
             color: #34495e;
         }
+
         table {
             width: 100%;
             border-collapse: collapse;
             font-size: 0.88rem;
         }
-        th, td {
+
+        th,
+        td {
             padding: 9px 10px;
             border-bottom: 1px solid #e2e8f0;
             text-align: left;
             vertical-align: top;
         }
+
         th {
             background: rgba(241, 245, 249, 0.9);
             color: #34495e;
             font-weight: 700;
         }
-        .table-wrap { overflow-x: auto; }
-        .muted { color: var(--muted); font-size: 0.86rem; }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        .muted {
+            color: var(--muted);
+            font-size: 0.86rem;
+        }
+
         footer {
             text-align: center;
             color: #1e293b;
@@ -362,15 +532,32 @@
             padding: 12px 10px;
             margin-top: 20px;
         }
+
         @media print {
-            .topbar, .no-print, footer, .notif-toast { display: none !important; }
-            body { background: #fff !important; }
-            .container { max-width: 100%; margin: 0; padding: 0; }
+
+            .topbar,
+            .no-print,
+            footer,
+            .notif-toast {
+                display: none !important;
+            }
+
+            body {
+                background: #fff !important;
+            }
+
+            .container {
+                max-width: 100%;
+                margin: 0;
+                padding: 0;
+            }
         }
     </style>
     {% block head_extra %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% if selected_dept == 'electrical' %}theme-electrical{% elif selected_dept == 'mechanical' %}theme-mechanical{% endif %}{% endblock %}">
+
+<body
+    class="{% block body_class %}{% if selected_dept == 'electrical' %}theme-electrical{% elif selected_dept == 'mechanical' %}theme-mechanical{% endif %}{% endblock %}">
     <header class="topbar">
         <div class="brand">
             <a href="{{ url_for('home') }}" class="brand-title">Lakvijaya Power Plant — 6kV Monitoring</a>
@@ -383,19 +570,22 @@
             <a href="{{ url_for('export_csv') }}">Export CSV</a>
 
             {% if current_user.is_authenticated %}
-                {% if current_user.role == 'admin' %}
-                    <a href="{{ url_for('admin_panel') }}" style="background:#00897b; font-weight:700;">Admin Panel</a>
-                {% endif %}
-                <a href="{{ url_for('profile') }}" title="View profile">{{ current_user.full_name }} ({{ current_user.role }})</a>
-                <a href="{{ url_for('logout') }}">Logout</a>
+            {% if current_user.role == 'admin' %}
+            <a href="{{ url_for('admin_panel') }}" style="background:#00897b; font-weight:700;">Admin Panel</a>
+            {% endif %}
+            <a href="{{ url_for('profile') }}" title="View profile">{{ current_user.full_name }} ({{ current_user.role
+                }})</a>
+            <a href="{{ url_for('logout') }}">Logout</a>
             {% else %}
-                <a href="{{ url_for('login', next=request.path) }}">Sign In</a>
-                <a href="{{ url_for('register') }}">Register</a>
+            <a href="{{ url_for('login', next=request.path) }}">Sign In</a>
+            <a href="{{ url_for('register') }}">Register</a>
             {% endif %}
 
             <div class="notif-wrap">
-                <button type="button" id="notif-bell-btn" class="notif-btn" title="Notifications" aria-label="Notifications">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <button type="button" id="notif-bell-btn" class="notif-btn" title="Notifications"
+                    aria-label="Notifications">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
                         <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
                     </svg>
@@ -404,7 +594,8 @@
                 <div id="notif-popover" class="notif-popover" role="region" aria-label="Recent Notifications">
                     <div class="notif-header">
                         <span>Notifications</span>
-                        <button type="button" id="notif-mark-read" class="btn btn-sm btn-outline" style="padding:3px 8px; font-size:0.76rem;">Mark all read</button>
+                        <button type="button" id="notif-mark-read" class="btn btn-sm btn-outline"
+                            style="padding:3px 8px; font-size:0.76rem;">Mark all read</button>
                     </div>
                     <div id="notif-list" class="notif-list">
                         <div class="muted" style="padding:14px; text-align:center;">No notifications yet.</div>
@@ -416,11 +607,11 @@
 
     <main class="container">
         {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
-                    <div class="flash flash-{{ category }}">{{ message }}</div>
-                {% endfor %}
-            {% endif %}
+        {% if messages %}
+        {% for category, message in messages %}
+        <div class="flash flash-{{ category }}">{{ message }}</div>
+        {% endfor %}
+        {% endif %}
         {% endwith %}
 
         {% block content %}{% endblock %}
@@ -436,69 +627,69 @@
     </div>
 
     <script>
-    (function() {
-        const bellBtn = document.getElementById("notif-bell-btn");
-        const popover = document.getElementById("notif-popover");
-        const badge = document.getElementById("notif-badge");
-        const listEl = document.getElementById("notif-list");
-        const markReadBtn = document.getElementById("notif-mark-read");
-        const toastEl = document.getElementById("notif-toast");
-        const toastTitle = document.getElementById("notif-toast-title");
-        const toastMsg = document.getElementById("notif-toast-msg");
+        (function () {
+            const bellBtn = document.getElementById("notif-bell-btn");
+            const popover = document.getElementById("notif-popover");
+            const badge = document.getElementById("notif-badge");
+            const listEl = document.getElementById("notif-list");
+            const markReadBtn = document.getElementById("notif-mark-read");
+            const toastEl = document.getElementById("notif-toast");
+            const toastTitle = document.getElementById("notif-toast-title");
+            const toastMsg = document.getElementById("notif-toast-msg");
 
-        const STORAGE_KEY = "lakvijaya_notif_last_read_id";
-        let latestNotifications = [];
-        let lastSeenId = null;
-        let knownLiveVersion = null;
-        let checkingVersion = false;
+            const STORAGE_KEY = "lakvijaya_notif_last_read_id";
+            let latestNotifications = [];
+            let lastSeenId = null;
+            let knownLiveVersion = null;
+            let checkingVersion = false;
 
-        function getLastReadId() {
-            try {
-                const raw = localStorage.getItem(STORAGE_KEY);
-                return raw ? parseInt(raw, 10) || 0 : 0;
-            } catch (e) {
-                return 0;
-            }
-        }
-
-        function setLastReadId(id) {
-            try {
-                localStorage.setItem(STORAGE_KEY, String(id));
-            } catch (e) {
-                // ignore storage errors
-            }
-        }
-
-        function showToast(item) {
-            if (!toastEl) return;
-            toastEl.className = `notif-toast sev-${item.severity || "info"}`;
-            toastTitle.textContent = item.title;
-            toastMsg.textContent = item.message;
-            toastEl.style.display = "block";
-            setTimeout(() => { toastEl.style.display = "none"; }, 5000);
-        }
-
-        function renderNotifications(items) {
-            latestNotifications = items || [];
-            const lastReadId = getLastReadId();
-            const unreadCount = latestNotifications.filter(n => n.id > lastReadId).length;
-
-            if (unreadCount > 0) {
-                badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
-                badge.style.display = "inline-flex";
-            } else {
-                badge.style.display = "none";
+            function getLastReadId() {
+                try {
+                    const raw = localStorage.getItem(STORAGE_KEY);
+                    return raw ? parseInt(raw, 10) || 0 : 0;
+                } catch (e) {
+                    return 0;
+                }
             }
 
-            if (!latestNotifications.length) {
-                listEl.innerHTML = '<div class="muted" style="padding:14px; text-align:center;">No notifications yet.</div>';
-                return;
+            function setLastReadId(id) {
+                try {
+                    localStorage.setItem(STORAGE_KEY, String(id));
+                } catch (e) {
+                    // ignore storage errors
+                }
             }
 
-            listEl.innerHTML = latestNotifications.map(n => {
-                const unreadCls = n.id > lastReadId ? "unread" : "";
-                const sevCls = `sev-${n.severity || "info"}`;
-                return `
+            function showToast(item) {
+                if (!toastEl) return;
+                toastEl.className = `notif-toast sev-${item.severity || "info"}`;
+                toastTitle.textContent = item.title;
+                toastMsg.textContent = item.message;
+                toastEl.style.display = "block";
+                setTimeout(() => { toastEl.style.display = "none"; }, 5000);
+            }
+
+            function renderNotifications(items) {
+                latestNotifications = items || [];
+                const lastReadId = getLastReadId();
+                const unreadCount = latestNotifications.filter(n => n.id > lastReadId).length;
+
+                if (unreadCount > 0) {
+                    badge.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
+                    badge.style.display = "inline-flex";
+                } else {
+                    badge.style.display = "none";
+                }
+
+                if (!latestNotifications.length) {
+                    listEl.innerHTML = '<div class="muted" style="padding:14px; text-align:center;">No notifications yet.</div>';
+                    return;
+                }
+
+                listEl.innerHTML = latestNotifications.map(n => {
+                    const unreadCls = n.id > lastReadId ? "unread" : "";
+                    const sevCls = `sev-${n.severity || "info"}`;
+                    return `
                     <a href="${n.equipment_url}" class="notif-item ${unreadCls} ${sevCls}" data-notif-id="${n.id}">
                         <div style="display:flex; justify-content:space-between; gap:8px; align-items:center;">
                             <strong style="font-size:0.85rem;">${n.title}</strong>
@@ -507,90 +698,91 @@
                         <div class="muted" style="font-size:0.8rem; margin-top:2px;">${n.message}</div>
                     </a>
                 `;
-            }).join("");
+                }).join("");
 
-            listEl.querySelectorAll("a[data-notif-id]").forEach(a => {
-                a.addEventListener("click", function() {
-                    const maxId = latestNotifications.length ? latestNotifications[0].id : 0;
-                    if (maxId > getLastReadId()) {
-                        setLastReadId(maxId);
-                    }
+                listEl.querySelectorAll("a[data-notif-id]").forEach(a => {
+                    a.addEventListener("click", function () {
+                        const maxId = latestNotifications.length ? latestNotifications[0].id : 0;
+                        if (maxId > getLastReadId()) {
+                            setLastReadId(maxId);
+                        }
+                    });
                 });
-            });
-        }
-
-        async function loadNotifications() {
-            try {
-                const resp = await fetch("/api/notifications?limit=20");
-                if (!resp.ok) return;
-                const data = await resp.json();
-                if (typeof data.version === "number") {
-                    knownLiveVersion = data.version;
-                }
-                const items = data.notifications || [];
-                if (lastSeenId !== null && items.length > 0 && items[0].id > lastSeenId) {
-                    showToast(items[0]);
-                }
-                if (items.length > 0) {
-                    lastSeenId = items[0].id;
-                } else if (lastSeenId === null) {
-                    lastSeenId = 0;
-                }
-                renderNotifications(items);
-            } catch (err) {
-                console.error("Notification fetch error:", err);
             }
-        }
 
-        async function checkLiveVersion() {
-            if (checkingVersion || document.visibilityState === "hidden") return;
-            checkingVersion = true;
-            try {
-                const resp = await fetch("/api/live-version", { cache: "no-store" });
-                if (!resp.ok) return;
-                const data = await resp.json();
-                if (knownLiveVersion === null) {
-                    knownLiveVersion = data.version;
-                    return;
+            async function loadNotifications() {
+                try {
+                    const resp = await fetch("/api/notifications?limit=20");
+                    if (!resp.ok) return;
+                    const data = await resp.json();
+                    if (typeof data.version === "number") {
+                        knownLiveVersion = data.version;
+                    }
+                    const items = data.notifications || [];
+                    if (lastSeenId !== null && items.length > 0 && items[0].id > lastSeenId) {
+                        showToast(items[0]);
+                    }
+                    if (items.length > 0) {
+                        lastSeenId = items[0].id;
+                    } else if (lastSeenId === null) {
+                        lastSeenId = 0;
+                    }
+                    renderNotifications(items);
+                } catch (err) {
+                    console.error("Notification fetch error:", err);
                 }
-                if (data.version !== knownLiveVersion) {
-                    knownLiveVersion = data.version;
+            }
+
+            async function checkLiveVersion() {
+                if (checkingVersion || document.visibilityState === "hidden") return;
+                checkingVersion = true;
+                try {
+                    const resp = await fetch("/api/live-version", { cache: "no-store" });
+                    if (!resp.ok) return;
+                    const data = await resp.json();
+                    if (knownLiveVersion === null) {
+                        knownLiveVersion = data.version;
+                        return;
+                    }
+                    if (data.version !== knownLiveVersion) {
+                        knownLiveVersion = data.version;
+                        loadNotifications();
+                        window.dispatchEvent(new CustomEvent("lakvijaya:live-update", { detail: { version: data.version } }));
+                    }
+                } catch (err) {
+                    // ignore transient errors
+                } finally {
+                    checkingVersion = false;
+                }
+            }
+
+            bellBtn.addEventListener("click", function (e) {
+                e.stopPropagation();
+                const isOpen = popover.classList.toggle("open");
+                if (isOpen) {
                     loadNotifications();
-                    window.dispatchEvent(new CustomEvent("lakvijaya:live-update", { detail: { version: data.version } }));
                 }
-            } catch (err) {
-                // ignore transient errors
-            } finally {
-                checkingVersion = false;
-            }
-        }
+            });
 
-        bellBtn.addEventListener("click", function(e) {
-            e.stopPropagation();
-            const isOpen = popover.classList.toggle("open");
-            if (isOpen) {
-                loadNotifications();
-            }
-        });
+            markReadBtn.addEventListener("click", function (e) {
+                e.stopPropagation();
+                if (latestNotifications.length > 0) {
+                    setLastReadId(latestNotifications[0].id);
+                }
+                renderNotifications(latestNotifications);
+            });
 
-        markReadBtn.addEventListener("click", function(e) {
-            e.stopPropagation();
-            if (latestNotifications.length > 0) {
-                setLastReadId(latestNotifications[0].id);
-            }
-            renderNotifications(latestNotifications);
-        });
+            document.addEventListener("click", function (e) {
+                if (!popover.contains(e.target) && !bellBtn.contains(e.target)) {
+                    popover.classList.remove("open");
+                }
+            });
 
-        document.addEventListener("click", function(e) {
-            if (!popover.contains(e.target) && !bellBtn.contains(e.target)) {
-                popover.classList.remove("open");
-            }
-        });
-
-        loadNotifications();
-        setInterval(checkLiveVersion, 4000);
-    })();
+            loadNotifications();
+            setInterval(checkLiveVersion, 4000);
+        })();
     </script>
     {% block scripts %}{% endblock %}
 </body>
+
 </html>
