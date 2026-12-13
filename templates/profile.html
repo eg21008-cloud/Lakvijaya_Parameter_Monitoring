@@ -7,7 +7,7 @@
         <h2 style="margin-top:0;">My Account Profile</h2>
         <p class="muted">
             Username: <code>{{ current_user.username }}</code> •
-            Role: <span class="badge badge-unit">{{ current_user.role }}</span>
+            Role: <span class="badge badge-unit">{{ ROLE_LABELS.get(current_user.role, current_user.role) }}</span>
         </p>
 
         <form method="POST" action="{{ url_for('profile') }}">

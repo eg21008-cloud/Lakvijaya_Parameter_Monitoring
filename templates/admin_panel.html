@@ -248,7 +248,8 @@
             <div>
                 <label>Role</label>
                 <select name="role">
-                    <option value="technician">Technician</option>
+                    <option value="cm_technician">Condition Monitoring Technician</option>
+                    <option value="electrical_technician">Electrical Maintenance Technician</option>
                     <option value="engineer">Engineer</option>
                     <option value="admin">Admin</option>
                 </select>
@@ -281,9 +282,13 @@
                         <td>
                             <form method="POST" action="{{ url_for('admin_update_user', user_id=u.id) }}" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:0;">
                                 <select name="role" style="width:auto;">
-                                    <option value="technician" {{ 'selected' if u.role == 'technician' else '' }}>technician</option>
-                                    <option value="engineer" {{ 'selected' if u.role == 'engineer' else '' }}>engineer</option>
-                                    <option value="admin" {{ 'selected' if u.role == 'admin' else '' }}>admin</option>
+                                    <option value="cm_technician" {{ 'selected' if u.role == 'cm_technician' else '' }}>Condition Monitoring Technician</option>
+                                    <option value="electrical_technician" {{ 'selected' if u.role == 'electrical_technician' else '' }}>Electrical Maintenance Technician</option>
+                                    <option value="engineer" {{ 'selected' if u.role == 'engineer' else '' }}>Engineer</option>
+                                    <option value="admin" {{ 'selected' if u.role == 'admin' else '' }}>Admin</option>
+                                    {% if u.role == 'technician' %}
+                                        <option value="technician" selected>Technician (Legacy)</option>
+                                    {% endif %}
                                 </select>
                         </td>
                         <td>

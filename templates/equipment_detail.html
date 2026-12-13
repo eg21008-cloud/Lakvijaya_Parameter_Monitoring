@@ -1,8 +1,45 @@
 {% extends "base.html" %}
 {% block title %}{{ equipment.tag_no }} — Lakvijaya 6kV Monitoring{% endblock %}
 
+{% block body_class %}{{ 'theme-electrical' if default_section == 'Electrical Maintenance' else 'theme-cm' }}{% endblock %}
+
 {% block head_extra %}
 <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/trend_chart.js') }}"></script>
+<style>
+    .eq-split {
+        display: grid;
+        grid-template-columns: minmax(320px, 1fr) minmax(420px, 1.45fr);
+        gap: 18px;
+        align-items: start;
+    }
+
+    @media (max-width: 960px) {
+        .eq-split {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .elec-legend-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #92400e;
+        background: #fef3c7;
+        border: 1px solid #f59e0b;
+        border-radius: 999px;
+        padding: 3px 10px;
+    }
+
+    select:disabled {
+        background: #f1f5f9;
+        color: #334155;
+        cursor: not-allowed;
+        font-weight: 600;
+    }
+</style>
 {% endblock %}
 
 {% block content %}
@@ -10,21 +47,15 @@
     <div>
         <div class="muted">
             <a href="{{ url_for('home') }}">Dashboard</a> /
-            {% if selected_dept %}
-                <a href="{{ url_for('home', dept=selected_dept) }}">{{ selected_dept_label }}</a> /
-                <a href="{{ url_for('home', dept=selected_dept, unit=equipment.unit_no) }}">Unit {{ equipment.unit_no }}</a> /
-                <a href="{{ url_for('home', dept=selected_dept, unit=equipment.unit_no, group_id=equipment.group_id) }}">{{ equipment.group.group_name }}</a>
-            {% else %}
-                <a href="{{ url_for('group_detail', group_id=equipment.group_id, unit=equipment.unit_no) }}">{{ equipment.group.group_name }}</a>
-            {% endif %}
+            <a href="{{ url_for('home', step='units') }}">Units</a> /
+            <a href="{{ url_for('home', unit=equipment.unit_no) }}">Unit {{ equipment.unit_no }}</a> /
+            <a href="{{ url_for('home', unit=equipment.unit_no, group_id=equipment.group_id) }}">{{ equipment.group.group_name }}</a>
         </div>
         <h2 style="margin:4px 0 6px;">
             {{ equipment.name }}
             <span class="badge badge-unit">Unit {{ equipment.unit_no }}</span>
             <span class="badge badge-6kv">{{ equipment.voltage_kv }}</span>
-            {% if selected_dept_label %}
-                <span class="badge {{ 'badge-elec' if selected_dept == 'electrical' else 'badge-mech' }}">{{ selected_dept_label }}</span>
-            {% endif %}
+            <span id="section-header-badge" class="badge {{ 'badge-elec' if default_section == 'Electrical Maintenance' else 'badge-cm' }}">{{ default_section }}</span>
         </h2>
         <div class="muted">
             Tag: <code>{{ equipment.tag_no }}</code> • {{ equipment.location }}
@@ -38,82 +69,78 @@
     </div>
 </div>
 
-<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:18px; align-items:start;">
-    <!-- Maintenance & 6 Parameters Input Card -->
+<div class="eq-split">
+    <!-- Maintenance / Inspection & Parameters Input Card -->
     <div class="card" style="margin-bottom:0;">
-        <h3 style="margin-top:0;">Log Daily Maintenance &amp; Parameters ({{ parameters|length }})</h3>
+        <h3 style="margin-top:0;">Log Activity &amp; Parameters ({{ parameters|length }})</h3>
 
-        {% if not current_user.is_authenticated %}
-            <div class="flash flash-warning" style="margin-bottom:12px;">
-                Sign in to submit daily maintenance updates or edit previous records.
+        <div id="form-feedback" style="display:none;" class="flash"></div>
+        <form id="maintenance-form">
+            <div style="margin-bottom:10px;">
+                <label for="maintenance_type">
+                    Employee Section
+                    {% if locked_section %}
+                        <span class="muted" style="font-weight:normal;">(Locked to your role)</span>
+                    {% endif %}
+                </label>
+                <select id="maintenance_type" name="maintenance_type" {{ 'disabled' if locked_section else '' }}>
+                    <option value="Condition Monitoring" {{ 'selected' if default_section == 'Condition Monitoring' else '' }}>Condition Monitoring</option>
+                    <option value="Electrical Maintenance" {{ 'selected' if default_section == 'Electrical Maintenance' else '' }}>Electrical Maintenance</option>
+                </select>
+                {% if locked_section %}
+                    <input type="hidden" id="maintenance_type_hidden" name="maintenance_type" value="{{ locked_section }}">
+                {% endif %}
             </div>
-            <a href="{{ url_for('login', next=request.full_path.rstrip('?')) }}" class="btn btn-primary" style="width:100%;">Sign In to Update {{ equipment.tag_no }}</a>
-        {% else %}
-            <div id="form-feedback" style="display:none;" class="flash"></div>
-            <form id="maintenance-form">
-                <div style="margin-bottom:10px;">
-                    <label for="maintenance_type">Maintenance Type</label>
-                    <select id="maintenance_type" name="maintenance_type">
-                        <option value="Electrical" {{ 'selected' if default_maintenance_type == 'Electrical' else '' }}>Electrical Maintenance</option>
-                        <option value="Mechanical" {{ 'selected' if default_maintenance_type == 'Mechanical' else '' }}>Mechanical Maintenance</option>
+
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                <div>
+                    <label id="work_type_label" for="work_type">
+                        {{ 'Maintenance Activity' if default_section == 'Electrical Maintenance' else 'Inspection Activity' }}
+                    </label>
+                    <select id="work_type" name="work_type"></select>
+                </div>
+                <div>
+                    <label for="status">Status</label>
+                    <select id="status" name="status">
+                        <option value="Completed">Completed</option>
+                        <option value="In Progress">In Progress</option>
+                        <option value="Needs Follow-up">Needs Follow-up</option>
                     </select>
                 </div>
-                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+            </div>
+
+            <div style="margin-bottom:10px;">
+                <label for="description">Description (Optional)</label>
+                <textarea id="description" name="description" rows="2" placeholder="Optional: describe work done, observations, or checks performed..."></textarea>
+            </div>
+
+            <div style="margin-bottom:12px;">
+                <label for="remarks">Remarks (Optional)</label>
+                <input type="text" id="remarks" name="remarks" placeholder="Any abnormalities or spare parts used">
+            </div>
+
+            <h4 style="margin:12px 0 6px; border-top:1px solid var(--border); padding-top:10px;">6kV Equipment Parameters (Optional — enter one or more)</h4>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
+                {% for param in parameters %}
                     <div>
-                        <label for="work_type">Maintenance Activity</label>
-                        <select id="work_type" name="work_type">
-                            <option value="Daily Inspection">Daily Inspection</option>
-                            <option value="Preventive Maintenance">Preventive Maintenance</option>
-                            <option value="Breakdown / Corrective">Breakdown / Corrective</option>
-                            <option value="Lubrication / Greasing">Lubrication / Greasing</option>
-                            <option value="6kV IR / Megger Test">6kV IR / Megger Test</option>
-                            <option value="Vibration / Temp Check">Vibration / Temp Check</option>
-                        </select>
+                        <label for="param_{{ param.id }}">
+                            {{ param.param_name }}{% if param.unit %} ({{ param.unit }}){% endif %}
+                        </label>
+                        <input
+                            type="number"
+                            step="any"
+                            id="param_{{ param.id }}"
+                            name="param_{{ param.id }}"
+                            placeholder="{% if param.min_limit is not none or param.max_limit is not none %}{{ param.min_limit if param.min_limit is not none else '?' }}–{{ param.max_limit if param.max_limit is not none else '?' }}{% else %}Optional{% endif %}"
+                        >
                     </div>
-                    <div>
-                        <label for="status">Status</label>
-                        <select id="status" name="status">
-                            <option value="Completed">Completed</option>
-                            <option value="In Progress">In Progress</option>
-                            <option value="Needs Follow-up">Needs Follow-up</option>
-                        </select>
-                    </div>
-                </div>
+                {% endfor %}
+            </div>
 
-                <div style="margin-bottom:10px;">
-                    <label for="description">Maintenance Work Description</label>
-                    <textarea id="description" name="description" rows="2" required placeholder="Describe work done, observations, or checks performed..."></textarea>
-                </div>
-
-                <div style="margin-bottom:12px;">
-                    <label for="remarks">Remarks (Optional)</label>
-                    <input type="text" id="remarks" name="remarks" placeholder="Any abnormalities or spare parts used">
-                </div>
-
-                <h4 style="margin:12px 0 8px; border-top:1px solid var(--border); padding-top:10px;">6kV Equipment Parameters</h4>
-                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
-                    {% for param in parameters %}
-                        <div>
-                            <label for="param_{{ param.id }}">
-                                {{ param.param_name }}{% if param.unit %} ({{ param.unit }}){% endif %}
-                            </label>
-                            <input
-                                type="number"
-                                step="any"
-                                id="param_{{ param.id }}"
-                                name="param_{{ param.id }}"
-                                required
-                                placeholder="{% if param.min_limit is not none or param.max_limit is not none %}{{ param.min_limit if param.min_limit is not none else '?' }}–{{ param.max_limit if param.max_limit is not none else '?' }}{% else %}Enter value{% endif %}"
-                            >
-                        </div>
-                    {% endfor %}
-                </div>
-
-                <button type="submit" id="submit-btn" class="btn btn-accent" style="width:100%;">
-                    Save Update &amp; Plot Live Chart
-                </button>
-            </form>
-        {% endif %}
+            <button type="submit" id="submit-btn" class="btn btn-accent" style="width:100%;">
+                Save Update &amp; Plot Live Chart
+            </button>
+        </form>
     </div>
 
     <!-- Live Chart Card -->
@@ -121,59 +148,73 @@
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
             <div>
                 <h3 style="margin:0;"><span class="live-dot"></span>Live Parameter Trend</h3>
-                <span class="muted">Select one parameter or view all parameters</span>
+                <span class="muted" style="font-size:0.82rem;">Hover over any point on the graph to view date, time &amp; details</span>
             </div>
-            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <select id="param-chart-select" style="width:auto; min-width:190px;" aria-label="Select parameter to plot">
-                    <option value="all">All Parameters</option>
-                    {% for param in parameters %}
-                        <option value="{{ param.id }}">{{ param.param_name }}{% if param.unit %} ({{ param.unit }}){% endif %}</option>
-                    {% endfor %}
-                </select>
-                <button type="button" class="btn btn-sm btn-outline" onclick="loadEquipmentChart()">Refresh</button>
-            </div>
+            <span class="elec-legend-pill">⚡ Electrical Crew Attended</span>
         </div>
-        <div style="position:relative; height:340px;">
+
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
+            <select id="param-chart-select" style="width:auto; min-width:185px; flex:1;" aria-label="Select parameter to plot">
+                <option value="all">All Parameters</option>
+                {% for param in parameters %}
+                    <option value="{{ param.id }}">{{ param.param_name }}{% if param.unit %} ({{ param.unit }}){% endif %}</option>
+                {% endfor %}
+            </select>
+            <select id="range-chart-select" style="width:auto; min-width:130px;" aria-label="Select time range">
+                <option value="1d">1 Day</option>
+                <option value="1w">1 Week</option>
+                <option value="1m" selected>1 Month</option>
+                <option value="3m">3 Months</option>
+                <option value="6m">6 Months</option>
+                <option value="1y">1 Year</option>
+            </select>
+            <button type="button" class="btn btn-sm btn-outline" onclick="loadEquipmentChart()">Refresh</button>
+        </div>
+
+        <div style="position:relative; height:440px;">
             <canvas id="equipmentLiveChart"></canvas>
         </div>
         <p id="eq-chart-empty" class="muted" style="display:none; text-align:center; margin-top:10px;">
-            No readings plotted yet. Submit the first maintenance update to start the live chart.
+            No readings plotted in this time range. Submit an update or choose a wider range.
         </p>
     </div>
 </div>
 
-<!-- Maintenance History & Edit Later Section -->
+<!-- Previous Data & Maintenance History -->
 <div class="card" style="margin-top:18px;">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-        <h3 style="margin:0;">Maintenance History &amp; Recorded Parameters</h3>
-        <span class="muted">Click <strong>Edit</strong> on any record to update maintenance notes or parameter values later.</span>
+        <h3 style="margin:0;">Previous Data &amp; Recorded Parameters</h3>
+        {% if is_privileged %}
+            <span class="muted">Click <strong>Edit</strong> on any record to update notes or parameter values later.</span>
+        {% endif %}
     </div>
     <div class="table-wrap">
         <table>
             <thead>
                 <tr>
                     <th>Logged At</th>
-                    <th>Work &amp; Description</th>
+                    <th>Section &amp; Activity</th>
                     {% for param in parameters %}
                         <th>{{ param.param_name }}{% if param.unit %}<br><small>({{ param.unit }})</small>{% endif %}</th>
                     {% endfor %}
-                    <th>Logged / Edited By</th>
-                    <th>Action</th>
+                    <th>Logged By</th>
+                    {% if is_privileged %}<th>Action</th>{% endif %}
                 </tr>
             </thead>
             <tbody id="eq-history-body">
                 {% for log in logs %}
                     {% set rmap = {} %}
                     {% for r in log.readings %}{% set _ = rmap.update({r.parameter_id: r.value}) %}{% endfor %}
+                    {% set is_elec = log.maintenance_type in ('Electrical', 'Electrical Maintenance') %}
                     <tr>
                         <td>{{ log.logged_at.strftime('%Y-%m-%d %H:%M') }}</td>
                         <td>
-                            {% if log.maintenance_type and log.maintenance_type != 'General' %}
-                                <span class="badge {{ 'badge-elec' if log.maintenance_type == 'Electrical' else 'badge-mech' }}">{{ log.maintenance_type }}</span>
-                            {% endif %}
+                            <span class="badge {{ 'badge-elec' if is_elec else 'badge-cm' }}">
+                                {{ 'Electrical Maintenance' if is_elec else 'Condition Monitoring' }}
+                            </span>
                             <strong>{{ log.work_type }}</strong>
-                            <span class="badge {{ 'badge-ok' if log.status == 'Completed' else 'badge-warn' }}">{{ log.status }}</span><br>
-                            <span>{{ log.description }}</span>
+                            <span class="badge {{ 'badge-ok' if log.status == 'Completed' else 'badge-warn' }}">{{ log.status }}</span>
+                            {% if log.description %}<br><span>{{ log.description }}</span>{% endif %}
                             {% if log.remarks %}<br><small class="muted">Note: {{ log.remarks }}</small>{% endif %}
                         </td>
                         {% for param in parameters %}
@@ -193,12 +234,14 @@
                                 <br><span class="badge badge-edit">Edited by {{ log.updated_by }} ({{ log.updated_at.strftime('%m-%d %H:%M') }})</span>
                             {% endif %}
                         </td>
+                        {% if is_privileged %}
                         <td>
                             <a href="{{ url_for('edit_log', log_id=log.id) }}" class="btn btn-sm btn-outline">Edit</a>
                         </td>
+                        {% endif %}
                     </tr>
                 {% else %}
-                    <tr><td colspan="{{ 4 + parameters|length }}" class="muted" style="text-align:center;">No maintenance logs recorded for {{ equipment.tag_no }} yet.</td></tr>
+                    <tr><td colspan="{{ (4 if is_privileged else 3) + parameters|length }}" class="muted" style="text-align:center;">No logs recorded for {{ equipment.tag_no }} yet.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -210,104 +253,62 @@
 <script>
 const equipmentId = {{ equipment.id }};
 const paramCount = {{ parameters|length }};
+const isPrivileged = {{ is_privileged|tojson }};
+const lockedSection = {{ locked_section|tojson }};
+const defaultSection = {{ default_section|tojson }};
+const CM_ACTIVITIES = {{ CM_ACTIVITIES|list|tojson }};
+const ELECTRICAL_ACTIVITIES = {{ ELECTRICAL_ACTIVITIES|list|tojson }};
+
 let eqChart = null;
 let lastChartPayload = null;
 
-function cloneDataset(ds, singleMode) {
-    return {
-        label: ds.label,
-        data: [...(ds.data || [])],
-        borderColor: ds.borderColor,
-        backgroundColor: ds.backgroundColor,
-        min_limit: ds.min_limit,
-        max_limit: ds.max_limit,
-        unit: ds.unit,
-        tension: ds.tension !== undefined ? ds.tension : 0.25,
-        spanGaps: ds.spanGaps !== undefined ? ds.spanGaps : true,
-        borderWidth: singleMode ? 2.5 : 2,
-        pointRadius: singleMode ? 5 : 3,
-        pointHoverRadius: singleMode ? 7 : 5
-    };
+function applySectionThemeAndActivities(sectionVal) {
+    const isElec = sectionVal === "Electrical Maintenance";
+    document.body.classList.remove("theme-electrical", "theme-cm", "theme-mechanical");
+    document.body.classList.add(isElec ? "theme-electrical" : "theme-cm");
+
+    const hdrBadge = document.getElementById("section-header-badge");
+    if (hdrBadge) {
+        hdrBadge.textContent = sectionVal;
+        hdrBadge.className = "badge " + (isElec ? "badge-elec" : "badge-cm");
+    }
+
+    const workLabel = document.getElementById("work_type_label");
+    if (workLabel) {
+        workLabel.textContent = isElec ? "Maintenance Activity" : "Inspection Activity";
+    }
+
+    const workSelect = document.getElementById("work_type");
+    if (workSelect) {
+        const opts = isElec ? ELECTRICAL_ACTIVITIES : CM_ACTIVITIES;
+        const currentVal = workSelect.value;
+        workSelect.innerHTML = opts.map(o => `<option value="${o}">${o}</option>`).join("");
+        if (opts.includes(currentVal)) {
+            workSelect.value = currentVal;
+        }
+    }
 }
 
-function getFilteredDatasets(payload) {
-    const selectEl = document.getElementById("param-chart-select");
-    const selectedParamId = selectEl ? selectEl.value : "all";
-    const allDatasets = payload.datasets || [];
-    if (!selectedParamId || selectedParamId === "all") {
-        return allDatasets.map(ds => cloneDataset(ds, false));
-    }
-    const chosen = allDatasets.filter(ds => String(ds.parameter_id) === String(selectedParamId));
-    if (!chosen.length) {
-        return [];
-    }
-    const ds = chosen[0];
-    const result = [cloneDataset(ds, true)];
-    const count = (payload.labels || []).length;
-    if (count > 0 && ds.min_limit !== null && ds.min_limit !== undefined) {
-        result.push({
-            label: `Min Limit (${ds.min_limit}${ds.unit ? " " + ds.unit : ""})`,
-            data: Array(count).fill(ds.min_limit),
-            borderColor: "#d97706",
-            borderDash: [6, 5],
-            borderWidth: 1.8,
-            pointRadius: 0,
-            fill: false,
-            tension: 0
-        });
-    }
-    if (count > 0 && ds.max_limit !== null && ds.max_limit !== undefined) {
-        result.push({
-            label: `Max Limit (${ds.max_limit}${ds.unit ? " " + ds.unit : ""})`,
-            data: Array(count).fill(ds.max_limit),
-            borderColor: "#dc2626",
-            borderDash: [6, 5],
-            borderWidth: 1.8,
-            pointRadius: 0,
-            fill: false,
-            tension: 0
-        });
-    }
-    return result;
+const mtypeSelect = document.getElementById("maintenance_type");
+if (mtypeSelect) {
+    applySectionThemeAndActivities(mtypeSelect.value || defaultSection);
+    mtypeSelect.addEventListener("change", function () {
+        applySectionThemeAndActivities(this.value);
+    });
+} else {
+    applySectionThemeAndActivities(defaultSection);
 }
 
 function renderChartOnly(payload, animate) {
-    if (!payload || typeof Chart === "undefined") return;
-    const filteredDatasets = getFilteredDatasets(payload);
-    const canvas = document.getElementById("equipmentLiveChart");
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-
-    if (eqChart) {
-        eqChart.destroy();
-        eqChart = null;
-    }
-
-    eqChart = new Chart(ctx, {
-        type: "line",
-        data: {
-            labels: [...(payload.labels || [])],
-            datasets: filteredDatasets
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            animation: animate ? { duration: 300 } : false,
-            interaction: { mode: "index", intersect: false },
-            plugins: {
-                legend: { position: "bottom" },
-                tooltip: {
-                    callbacks: {
-                        afterTitle: function(items) {
-                            if (!items.length) return "";
-                            const idx = items[0].dataIndex;
-                            return (payload.work_notes && payload.work_notes[idx]) || "";
-                        }
-                    }
-                }
-            },
-            scales: { y: { beginAtZero: false } }
-        }
+    const paramEl = document.getElementById("param-chart-select");
+    const selectedParamId = paramEl ? paramEl.value : "all";
+    eqChart = window.LakvijayaChart.renderTrendChart({
+        canvasId: "equipmentLiveChart",
+        existingChart: eqChart,
+        payload,
+        selectedParamId,
+        animate,
+        showEquipmentInTooltip: false
     });
 }
 
@@ -323,13 +324,15 @@ function renderChartAndTable(payload) {
     renderChartOnly(payload, true);
 
     const tbody = document.getElementById("eq-history-body");
+    const baseCols = isPrivileged ? 4 : 3;
     if (!payload.logs || payload.logs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="${4 + paramCount}" class="muted" style="text-align:center;">No maintenance logs recorded yet.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${baseCols + paramCount}" class="muted" style="text-align:center;">No logs recorded yet.</td></tr>`;
         return;
     }
 
     tbody.innerHTML = payload.logs.map(log => {
         const statusCls = log.status === "Completed" ? "badge-ok" : "badge-warn";
+        const descHtml = log.description ? `<br><span>${log.description}</span>` : "";
         const remarksHtml = log.remarks ? `<br><small class="muted">Note: ${log.remarks}</small>` : "";
         const readingsCells = log.readings.map(r => {
             if (r.value === null || r.value === undefined) return `<td><span class="muted">—</span></td>`;
@@ -339,23 +342,23 @@ function renderChartAndTable(payload) {
         const editBadge = log.updated_by
             ? `<br><span class="badge badge-edit">Edited by ${log.updated_by} (${log.updated_at})</span>`
             : "";
-        let mtypeBadge = "";
-        if (log.maintenance_type && log.maintenance_type !== "General") {
-            const mcls = log.maintenance_type === "Electrical" ? "badge-elec" : "badge-mech";
-            mtypeBadge = `<span class="badge ${mcls}">${log.maintenance_type}</span> `;
-        }
+        const mcls = log.is_electrical ? "badge-elec" : "badge-cm";
+        const mtypeBadge = `<span class="badge ${mcls}">${log.maintenance_type}</span> `;
+        const actionCell = isPrivileged
+            ? `<td><a href="${log.edit_url}" class="btn btn-sm btn-outline">Edit</a></td>`
+            : "";
         return `
             <tr>
                 <td>${log.logged_at}</td>
                 <td>
                     ${mtypeBadge}<strong>${log.work_type}</strong>
-                    <span class="badge ${statusCls}">${log.status}</span><br>
-                    <span>${log.description}</span>
+                    <span class="badge ${statusCls}">${log.status}</span>
+                    ${descHtml}
                     ${remarksHtml}
                 </td>
                 ${readingsCells}
                 <td>${log.created_by}${editBadge}</td>
-                <td><a href="${log.edit_url}" class="btn btn-sm btn-outline">Edit</a></td>
+                ${actionCell}
             </tr>
         `;
     }).join("");
@@ -363,7 +366,9 @@ function renderChartAndTable(payload) {
 
 async function loadEquipmentChart() {
     try {
-        const resp = await fetch(`/api/equipment/${equipmentId}/chart-data`);
+        const rangeEl = document.getElementById("range-chart-select");
+        const rangeVal = rangeEl ? rangeEl.value : "1m";
+        const resp = await fetch(`/api/equipment/${equipmentId}/chart-data?range=${encodeURIComponent(rangeVal)}`);
         if (!resp.ok) return;
         const payload = await resp.json();
         renderChartAndTable(payload);
@@ -374,7 +379,7 @@ async function loadEquipmentChart() {
 
 loadEquipmentChart();
 
-document.getElementById("param-chart-select").addEventListener("change", function() {
+document.getElementById("param-chart-select").addEventListener("change", function () {
     if (lastChartPayload) {
         renderChartOnly(lastChartPayload, false);
     } else {
@@ -382,46 +387,37 @@ document.getElementById("param-chart-select").addEventListener("change", functio
     }
 });
 
-const mtypeSelect = document.getElementById("maintenance_type");
-function applyDepartmentTheme(val) {
-    document.body.classList.remove("theme-electrical", "theme-mechanical");
-    if (val === "Electrical") {
-        document.body.classList.add("theme-electrical");
-    } else if (val === "Mechanical") {
-        document.body.classList.add("theme-mechanical");
-    }
-}
-if (mtypeSelect) {
-    applyDepartmentTheme(mtypeSelect.value);
-    mtypeSelect.addEventListener("change", function() {
-        applyDepartmentTheme(this.value);
-    });
-}
+document.getElementById("range-chart-select").addEventListener("change", function () {
+    loadEquipmentChart();
+});
 
-window.addEventListener("lakvijaya:live-update", function() {
+window.addEventListener("lakvijaya:live-update", function () {
     loadEquipmentChart();
 });
 
 const form = document.getElementById("maintenance-form");
 if (form) {
-    form.addEventListener("submit", async function(e) {
+    form.addEventListener("submit", async function (e) {
         e.preventDefault();
         const feedback = document.getElementById("form-feedback");
         const btn = document.getElementById("submit-btn");
         btn.disabled = true;
         btn.textContent = "Saving...";
 
+        const activeSection = lockedSection || (mtypeSelect ? mtypeSelect.value : defaultSection);
+        const rangeEl = document.getElementById("range-chart-select");
         const formData = new FormData(form);
         const body = {
-            maintenance_type: formData.get("maintenance_type"),
+            maintenance_type: activeSection,
             work_type: formData.get("work_type"),
             status: formData.get("status"),
-            description: formData.get("description"),
-            remarks: formData.get("remarks"),
+            description: formData.get("description") || "",
+            remarks: formData.get("remarks") || "",
+            range: rangeEl ? rangeEl.value : "1m",
             parameters: {}
         };
         for (const [k, v] of formData.entries()) {
-            if (k.startsWith("param_")) {
+            if (k.startsWith("param_") && String(v).trim() !== "") {
                 body.parameters[k.replace("param_", "")] = v;
             }
         }
@@ -443,6 +439,10 @@ if (form) {
                 feedback.style.display = "block";
                 renderChartAndTable(data);
                 form.reset();
+                if (mtypeSelect) {
+                    mtypeSelect.value = activeSection;
+                    applySectionThemeAndActivities(activeSection);
+                }
             }
         } catch (err) {
             feedback.className = "flash flash-danger";

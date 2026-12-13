@@ -1,55 +1,200 @@
 {% extends "base.html" %}
 {% block title %}Dashboard — Lakvijaya 6kV Monitoring{% endblock %}
 
+{% block head_extra %}
+<script src="{{ url_for('static', filename='js/chart.umd.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/trend_chart.js') }}"></script>
+<style>
+    .dash-split {
+        display: grid;
+        grid-template-columns: minmax(300px, 1fr) minmax(420px, 1.85fr);
+        gap: 18px;
+        align-items: start;
+        margin-bottom: 18px;
+    }
+
+    @media (max-width: 960px) {
+        .dash-split {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    .chart-filters {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+
+    .elec-legend-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #92400e;
+        background: #fef3c7;
+        border: 1px solid #f59e0b;
+        border-radius: 999px;
+        padding: 3px 10px;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="card" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px;">
     <div>
-        <h2 style="margin:0 0 4px;">6kV Auxiliaries Maintenance Dashboard</h2>
+        <h2 style="margin:0 0 4px;">6kV Auxiliaries Condition Monitoring Dashboard</h2>
         <div class="muted">
-            3 Units • {{ groups|length }} Pump &amp; Fan Systems • {{ total_equipments }} 6kV Equipments (A &amp; B) • {{ total_logs }} Logged Updates
+            3 Units • {{ groups|length }} Equipment Systems • {{ total_equipments }} 6kV Equipments (A &amp; B) • {{ total_logs }} Logged Updates
         </div>
     </div>
     <div style="display:flex; flex-wrap:wrap; gap:8px;">
         {% if flow_step > 1 %}
             <a href="{{ url_for('home') }}" class="btn btn-sm btn-outline">Home</a>
         {% endif %}
-        <a href="{{ url_for('qr_labels', unit=selected_unit, group_id=selected_group.id if selected_group else None) }}" class="btn btn-sm btn-accent">Print QR Stickers</a>
+        {% if is_privileged %}
+            <a href="{{ url_for('export_page') }}" class="btn btn-sm btn-outline">Export Excel</a>
+            <a href="{{ url_for('qr_labels', unit=selected_unit, group_id=selected_group.id if selected_group else None) }}" class="btn btn-sm btn-accent">Print QR Stickers</a>
+        {% endif %}
     </div>
 </div>
 
 {% if flow_step == 1 %}
-<div class="card">
-    <h3 style="margin:0 0 14px;">Select Maintenance</h3>
-
-    <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));">
-        {% for d in dept_cards %}
-            <div class="choice-card {{ 'choice-card-electrical' if d.key == 'electrical' else 'choice-card-mechanical' }}">
-                <div>
-                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-                        <h3 style="margin:0; color:{{ '#1e3a8a' if d.key == 'electrical' else '#115e59' }};">{{ d.label }}</h3>
-                        <span class="badge {{ 'badge-elec' if d.key == 'electrical' else 'badge-mech' }}">{{ d.maintenance_type }}</span>
-                    </div>
-                    <p class="muted" style="margin:0 0 12px;">
-                        {% if d.key == 'electrical' %}
-                            6kV motors, switchgear, insulation resistance (IR / Megger), winding temperatures, and motor current checks.
-                        {% else %}
-                            6kV pumps and fans, bearing temperatures, vibration checks, lubrication / greasing, and mechanical alignment.
-                        {% endif %}
-                    </p>
-                    <p class="muted" style="margin:0 0 14px; font-size:0.83rem;">
-                        {% if d.latest_log %}
-                            Last {{ d.maintenance_type }} log: <strong>{{ d.latest_log.logged_at.strftime('%Y-%m-%d %H:%M') }}</strong>
-                            ({{ d.latest_log.equipment.tag_no }})
-                        {% else %}
-                            No {{ d.maintenance_type }} logs recorded yet.
-                        {% endif %}
-                    </p>
+<div class="dash-split">
+    <!-- Left Column: Condition Monitoring + Export Excel (Engineer/Admin) -->
+    <div>
+        <div class="choice-card choice-card-mechanical" style="margin-bottom:18px;">
+            <div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                    <h3 style="margin:0; color:#065f46;">Condition Monitoring</h3>
+                    <span class="badge badge-cm">6kV Auxiliaries</span>
                 </div>
-                <a href="{{ url_for('home', dept=d.key) }}" class="btn" style="width:100%; background:{{ '#1d4ed8' if d.key == 'electrical' else '#0f766e' }}; color:#fff;">
-                    {{ d.label }} →
-                </a>
+                <p class="muted" style="margin:0 0 12px;">
+                    Select Unit (1–3), Equipment Type (ID Fan, FD Fan, PA Fan, Pumps), and Model (A / B) to log parameter readings or review maintenance history.
+                </p>
+                <p class="muted" style="margin:0 0 14px; font-size:0.83rem;">
+                    {% if cm_latest_log %}
+                        Latest update: <strong>{{ cm_latest_log.logged_at.strftime('%Y-%m-%d %H:%M') }}</strong>
+                        ({{ cm_latest_log.equipment.tag_no }})
+                    {% else %}
+                        No updates recorded yet.
+                    {% endif %}
+                </p>
             </div>
-        {% endfor %}
+            <a href="{{ url_for('home', step='units') }}" class="btn" style="width:100%; background:#0d9488; color:#fff;">
+                Condition Monitoring →
+            </a>
+        </div>
+
+        {% if is_privileged %}
+        <div class="card" style="margin-bottom:0;">
+            <h3 style="margin:0 0 6px;">Export Parameter Data (Excel)</h3>
+            <p class="muted" style="margin:0 0 12px; font-size:0.83rem;">
+                Select date range before downloading the Excel workbook (.xlsx).
+            </p>
+            <form method="GET" action="{{ url_for('export_excel') }}">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+                    <div>
+                        <label for="dash_start_date">From Date</label>
+                        <input type="date" id="dash_start_date" name="start_date" value="{{ default_start_date }}" required>
+                    </div>
+                    <div>
+                        <label for="dash_end_date">To Date</label>
+                        <input type="date" id="dash_end_date" name="end_date" value="{{ default_end_date }}" required>
+                    </div>
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:12px;">
+                    <div>
+                        <label for="dash_export_unit">Unit</label>
+                        <select id="dash_export_unit" name="unit">
+                            <option value="">All Units</option>
+                            <option value="1">Unit 1</option>
+                            <option value="2">Unit 2</option>
+                            <option value="3">Unit 3</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="dash_export_group">Equipment Type</label>
+                        <select id="dash_export_group" name="group_id">
+                            <option value="">All Types</option>
+                            {% for g in groups %}
+                                <option value="{{ g.id }}">{{ g.group_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">
+                    Download Excel (.xlsx)
+                </button>
+            </form>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Right Column: Live Parameter Trend Graph -->
+    <div class="card" style="margin-bottom:0;">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+            <div>
+                <h3 style="margin:0;"><span class="live-dot"></span>Live Parameter Trend</h3>
+                <span class="muted" style="font-size:0.82rem;">Hover over any point on the graph to view date, time, crew &amp; parameter values</span>
+            </div>
+            <span class="elec-legend-pill">⚡ Electrical Crew Attended</span>
+        </div>
+
+        <div class="chart-filters">
+            <div>
+                <label for="dash-unit-filter">Unit</label>
+                <select id="dash-unit-filter">
+                    <option value="">All Units</option>
+                    <option value="1">Unit 1</option>
+                    <option value="2">Unit 2</option>
+                    <option value="3">Unit 3</option>
+                </select>
+            </div>
+            <div>
+                <label for="dash-group-filter">Equipment Type</label>
+                <select id="dash-group-filter">
+                    <option value="">All Types</option>
+                    {% for g in groups %}
+                        <option value="{{ g.id }}">{{ g.group_name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label for="dash-eq-filter">Equipment (A/B)</label>
+                <select id="dash-eq-filter">
+                    <option value="">All Equipments</option>
+                    {% for eq in all_equipments %}
+                        <option value="{{ eq.id }}" data-unit="{{ eq.unit_no }}" data-group="{{ eq.group_id }}">{{ eq.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label for="dash-param-filter">Parameter</label>
+                <select id="dash-param-filter">
+                    <option value="all">All Parameters</option>
+                </select>
+            </div>
+            <div>
+                <label for="dash-range-filter">Time Range</label>
+                <select id="dash-range-filter">
+                    <option value="1d">1 Day</option>
+                    <option value="1w">1 Week</option>
+                    <option value="1m" selected>1 Month</option>
+                    <option value="3m">3 Months</option>
+                    <option value="6m">6 Months</option>
+                    <option value="1y">1 Year</option>
+                </select>
+            </div>
+        </div>
+
+        <div style="position:relative; height:440px;">
+            <canvas id="dashboardLiveChart"></canvas>
+        </div>
+        <p id="dash-chart-empty" class="muted" style="display:none; text-align:center; margin-top:10px;">
+            No parameter logs found for the selected filter and time range.
+        </p>
     </div>
 </div>
 
@@ -57,9 +202,9 @@
 <div class="card">
     <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
         <div>
-            <div class="muted"><a href="{{ url_for('home') }}">← Back</a></div>
-            <h3 style="margin:4px 0 2px;">Choose Unit</h3>
-            <div class="muted"><span class="badge {{ 'badge-elec' if selected_dept == 'electrical' else 'badge-mech' }}">{{ selected_dept_label }}</span></div>
+            <div class="muted"><a href="{{ url_for('home') }}">← Back to Dashboard</a></div>
+            <h3 style="margin:4px 0 2px;">Select Unit</h3>
+            <div class="muted"><span class="badge badge-cm">Condition Monitoring</span></div>
         </div>
     </div>
 
@@ -76,14 +221,14 @@
                     </p>
                     <p class="muted" style="margin:0 0 14px; font-size:0.83rem;">
                         {% if u.latest_log %}
-                            Last {{ selected_maintenance_type }} update: <strong>{{ u.latest_log.logged_at.strftime('%Y-%m-%d %H:%M') }}</strong>
+                            Last update: <strong>{{ u.latest_log.logged_at.strftime('%Y-%m-%d %H:%M') }}</strong>
                             ({{ u.latest_log.equipment.group.group_name }})
                         {% else %}
-                            No {{ selected_maintenance_type }} updates for Unit {{ u.unit_no }} yet.
+                            No updates for Unit {{ u.unit_no }} yet.
                         {% endif %}
                     </p>
                 </div>
-                <a href="{{ url_for('home', dept=selected_dept, unit=u.unit_no) }}" class="btn btn-primary" style="width:100%;">
+                <a href="{{ url_for('home', unit=u.unit_no) }}" class="btn btn-primary" style="width:100%;">
                     Unit {{ u.unit_no }} →
                 </a>
             </div>
@@ -96,17 +241,17 @@
     <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
         <div>
             <div class="muted">
-                <a href="{{ url_for('home', dept=selected_dept) }}">← Back to Units</a>
+                <a href="{{ url_for('home', step='units') }}">← Back to Units</a>
             </div>
-            <h3 style="margin:4px 0 2px;">6kV Pumps &amp; Fans — Unit {{ selected_unit }}</h3>
+            <h3 style="margin:4px 0 2px;">Select Equipment Type — Unit {{ selected_unit }}</h3>
             <div class="muted">
-                <span class="badge {{ 'badge-elec' if selected_dept == 'electrical' else 'badge-mech' }}">{{ selected_dept_label }}</span>
+                <span class="badge badge-cm">Condition Monitoring</span>
                 <span class="badge badge-unit">Unit {{ selected_unit }}</span>
             </div>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
             {% for u in [1, 2, 3] %}
-                <a href="{{ url_for('home', dept=selected_dept, unit=u) }}" class="btn btn-sm {{ 'btn-primary' if selected_unit == u else 'btn-outline' }}">Unit {{ u }}</a>
+                <a href="{{ url_for('home', unit=u) }}" class="btn btn-sm {{ 'btn-primary' if selected_unit == u else 'btn-outline' }}">Unit {{ u }}</a>
             {% endfor %}
         </div>
     </div>
@@ -118,21 +263,21 @@
                 <div>
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
                         <h3 style="margin:0;">
-                            <a href="{{ url_for('home', dept=selected_dept, unit=selected_unit, group_id=g.id) }}">{{ g.group_name }}</a>
+                            <a href="{{ url_for('home', unit=selected_unit, group_id=g.id) }}">{{ g.group_name }}</a>
                         </h3>
                         <span class="badge badge-6kv">6kV</span>
                     </div>
                     <p class="muted" style="margin:0 0 12px;">
                         {% if item.latest_log %}
-                            Last {{ selected_maintenance_type }} update: <strong>{{ item.latest_log.logged_at.strftime('%Y-%m-%d %H:%M') }}</strong>
+                            Last update: <strong>{{ item.latest_log.logged_at.strftime('%Y-%m-%d %H:%M') }}</strong>
                             ({{ item.latest_log.work_type }})
                         {% else %}
-                            No {{ selected_maintenance_type }} logs recorded yet.
+                            No logs recorded yet.
                         {% endif %}
                     </p>
                     <div style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:14px;">
                         {% for eq in item.equipments %}
-                            <a href="{{ url_for('equipment_detail', equipment_id=eq.id, dept=selected_dept) }}" class="btn btn-sm btn-outline" title="Open {{ eq.tag_no }}">
+                            <a href="{{ url_for('equipment_detail', equipment_id=eq.id) }}" class="btn btn-sm btn-outline" title="Open {{ eq.tag_no }}">
                                 {{ eq.name.replace('Unit ' ~ eq.unit_no ~ ' - ', '') }}
                             </a>
                         {% endfor %}
@@ -140,7 +285,7 @@
                 </div>
                 <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border); padding-top:10px;">
                     <span class="muted">{{ item.equipments|length }} Models • {{ g.parameters|length }} Params</span>
-                    <a href="{{ url_for('home', dept=selected_dept, unit=selected_unit, group_id=g.id) }}" class="btn btn-sm btn-primary">Choose A / B →</a>
+                    <a href="{{ url_for('home', unit=selected_unit, group_id=g.id) }}" class="btn btn-sm btn-primary">Choose A / B →</a>
                 </div>
             </div>
         {% endfor %}
@@ -152,18 +297,18 @@
     <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px;">
         <div>
             <div class="muted">
-                <a href="{{ url_for('home', dept=selected_dept, unit=selected_unit) }}">← Back to 6kV Pumps &amp; Fans</a>
+                <a href="{{ url_for('home', unit=selected_unit) }}">← Back to Equipment Types</a>
             </div>
-            <h3 style="margin:4px 0 2px;">{{ selected_group.group_name }} — Choose Model (A or B)</h3>
+            <h3 style="margin:4px 0 2px;">{{ selected_group.group_name }} — Select Model (A or B)</h3>
             <div class="muted">
-                <span class="badge {{ 'badge-elec' if selected_dept == 'electrical' else 'badge-mech' }}">{{ selected_dept_label }}</span>
+                <span class="badge badge-cm">Condition Monitoring</span>
                 <span class="badge badge-unit">Unit {{ selected_unit }}</span>
                 <span class="badge badge-6kv">{{ selected_group.group_name }}</span>
             </div>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
             {% for u in [1, 2, 3] %}
-                <a href="{{ url_for('home', dept=selected_dept, unit=u, group_id=selected_group.id) }}" class="btn btn-sm {{ 'btn-primary' if selected_unit == u else 'btn-outline' }}">Unit {{ u }}</a>
+                <a href="{{ url_for('home', unit=u, group_id=selected_group.id) }}" class="btn btn-sm {{ 'btn-primary' if selected_unit == u else 'btn-outline' }}">Unit {{ u }}</a>
             {% endfor %}
         </div>
     </div>
@@ -189,15 +334,15 @@
 
                     {% if latest %}
                         <div style="background:#f6f9fc; border-radius:8px; padding:10px; font-size:0.84rem; margin-bottom:14px;">
-                            <strong>Latest {{ latest.maintenance_type }} ({{ latest.logged_at.strftime('%Y-%m-%d %H:%M') }}):</strong> {{ latest.work_type }}<br>
-                            <span class="muted">{{ latest.description }}</span>
+                            <strong>Latest ({{ latest.logged_at.strftime('%Y-%m-%d %H:%M') }}):</strong> {{ latest.work_type }}<br>
+                            {% if latest.description %}<span class="muted">{{ latest.description }}</span>{% endif %}
                         </div>
                     {% else %}
-                        <div class="muted" style="margin-bottom:14px;">No {{ selected_maintenance_type }} updates recorded yet for {{ eq.name }}.</div>
+                        <div class="muted" style="margin-bottom:14px;">No updates recorded yet for {{ eq.name }}.</div>
                     {% endif %}
                 </div>
                 <div style="display:flex; gap:8px;">
-                    <a href="{{ url_for('equipment_detail', equipment_id=eq.id, dept=selected_dept) }}" class="btn btn-accent" style="flex:1;">
+                    <a href="{{ url_for('equipment_detail', equipment_id=eq.id) }}" class="btn btn-accent" style="flex:1;">
                         Log Maintenance →
                     </a>
                     <a href="{{ url_for('equipment_qr_png', equipment_id=eq.id) }}" target="_blank" class="btn btn-outline">QR</a>
@@ -211,41 +356,44 @@
 {% endif %}
 
 <div class="card">
-    <h3 style="margin-top:0;">Recent Maintenance Updates</h3>
+    <h3 style="margin-top:0;">Recent Updates &amp; Previous Data</h3>
     <div class="table-wrap">
         <table>
             <thead>
                 <tr>
                     <th>Time</th>
                     <th>Unit / Tag</th>
-                    <th>Work Type &amp; Description</th>
-                    <th>Parameters (1–6)</th>
-                    <th>Updated By</th>
-                    <th>Action</th>
+                    <th>Section &amp; Activity</th>
+                    <th>Parameters</th>
+                    <th>Logged By</th>
+                    {% if is_privileged %}<th>Action</th>{% endif %}
                 </tr>
             </thead>
             <tbody id="live-feed-body">
                 {% for log in recent_logs %}
+                    {% set is_elec = log.maintenance_type in ('Electrical', 'Electrical Maintenance') %}
                     <tr>
                         <td>{{ log.logged_at.strftime('%Y-%m-%d %H:%M') }}</td>
                         <td>
                             <span class="badge badge-unit">Unit {{ log.equipment.unit_no }}</span>
-                            {% if log.maintenance_type and log.maintenance_type != 'General' %}
-                                <span class="badge {{ 'badge-elec' if log.maintenance_type == 'Electrical' else 'badge-mech' }}">{{ log.maintenance_type }}</span>
-                            {% endif %}
+                            <span class="badge {{ 'badge-elec' if is_elec else 'badge-cm' }}">
+                                {{ 'Electrical Maintenance' if is_elec else 'Condition Monitoring' }}
+                            </span>
                             <br>
-                            <a href="{{ url_for('equipment_detail', equipment_id=log.equipment.id, dept=selected_dept) }}"><strong>{{ log.equipment.name }}</strong></a><br>
+                            <a href="{{ url_for('equipment_detail', equipment_id=log.equipment.id) }}"><strong>{{ log.equipment.name }}</strong></a><br>
                             <small class="muted"><code>{{ log.equipment.tag_no }}</code></small>
                         </td>
                         <td>
-                            <strong>{{ log.work_type }}</strong><br>
-                            <span class="muted">{{ log.description }}</span>
+                            <strong>{{ log.work_type }}</strong>
+                            {% if log.description %}<br><span class="muted">{{ log.description }}</span>{% endif %}
                         </td>
                         <td>
                             {% for r in log.readings|sort(attribute='parameter.display_order') %}
                                 <span style="display:inline-block; margin-right:8px;">
                                     <small class="muted">{{ r.parameter.param_name }}:</small> <strong>{{ r.value }}</strong>{{ r.parameter.unit }}
                                 </span>
+                            {% else %}
+                                <span class="muted">—</span>
                             {% endfor %}
                         </td>
                         <td>
@@ -254,12 +402,14 @@
                                 <br><span class="badge badge-edit">Edited by {{ log.updated_by }}</span>
                             {% endif %}
                         </td>
+                        {% if is_privileged %}
                         <td>
                             <a href="{{ url_for('edit_log', log_id=log.id) }}" class="btn btn-sm btn-outline">Edit</a>
                         </td>
+                        {% endif %}
                     </tr>
                 {% else %}
-                    <tr><td colspan="6" class="muted" style="text-align:center;">No maintenance updates yet.</td></tr>
+                    <tr><td colspan="{{ 6 if is_privileged else 5 }}" class="muted" style="text-align:center;">No updates recorded yet.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -269,65 +419,164 @@
 
 {% block scripts %}
 <script>
-const selectedDept = {{ selected_dept|tojson }};
 const selectedUnit = {{ selected_unit|tojson }};
 const selectedGroupId = {{ (selected_group.id if selected_group else None)|tojson }};
+const isPrivileged = {{ is_privileged|tojson }};
+let dashChart = null;
+let lastDashPayload = null;
 
 function buildLiveUrl() {
     const params = new URLSearchParams();
-    if (selectedDept) params.set("dept", selectedDept);
-    if (selectedUnit) params.set("unit", selectedUnit);
-    if (selectedGroupId) params.set("group_id", selectedGroupId);
+    const unitEl = document.getElementById("dash-unit-filter");
+    const groupEl = document.getElementById("dash-group-filter");
+    const eqEl = document.getElementById("dash-eq-filter");
+    const rangeEl = document.getElementById("dash-range-filter");
+
+    const unitVal = unitEl ? unitEl.value : (selectedUnit || "");
+    const groupVal = groupEl ? groupEl.value : (selectedGroupId || "");
+    const eqVal = eqEl ? eqEl.value : "";
+    const rangeVal = rangeEl ? rangeEl.value : "1m";
+
+    if (unitVal) params.set("unit", unitVal);
+    if (groupVal) params.set("group_id", groupVal);
+    if (eqVal) params.set("equipment_id", eqVal);
+    if (rangeVal) params.set("range", rangeVal);
     return "/api/dashboard/live?" + params.toString();
+}
+
+function syncEquipmentOptions() {
+    const unitEl = document.getElementById("dash-unit-filter");
+    const groupEl = document.getElementById("dash-group-filter");
+    const eqEl = document.getElementById("dash-eq-filter");
+    if (!eqEl) return;
+    const u = unitEl ? unitEl.value : "";
+    const g = groupEl ? groupEl.value : "";
+    Array.from(eqEl.options).forEach(opt => {
+        if (!opt.value) {
+            opt.hidden = false;
+            return;
+        }
+        const matchU = !u || opt.dataset.unit === u;
+        const matchG = !g || opt.dataset.group === g;
+        opt.hidden = !(matchU && matchG);
+        if (opt.hidden && opt.selected) {
+            eqEl.value = "";
+        }
+    });
+}
+
+function syncParameterDropdown(datasets) {
+    const paramEl = document.getElementById("dash-param-filter");
+    if (!paramEl) return;
+    const prev = paramEl.value;
+    paramEl.innerHTML = '<option value="all">All Parameters</option>';
+    (datasets || []).forEach(ds => {
+        const opt = document.createElement("option");
+        opt.value = String(ds.parameter_id);
+        opt.textContent = ds.label;
+        paramEl.appendChild(opt);
+    });
+    if (Array.from(paramEl.options).some(o => o.value === prev)) {
+        paramEl.value = prev;
+    } else {
+        paramEl.value = "all";
+    }
+}
+
+function renderDashboardChart(payload, animate) {
+    const canvas = document.getElementById("dashboardLiveChart");
+    if (!canvas) return;
+    const emptyEl = document.getElementById("dash-chart-empty");
+    if (!payload.labels || payload.labels.length === 0) {
+        emptyEl.style.display = "block";
+    } else {
+        emptyEl.style.display = "none";
+    }
+    const paramEl = document.getElementById("dash-param-filter");
+    const selectedParamId = paramEl ? paramEl.value : "all";
+    dashChart = window.LakvijayaChart.renderTrendChart({
+        canvasId: "dashboardLiveChart",
+        existingChart: dashChart,
+        payload,
+        selectedParamId,
+        animate,
+        showEquipmentInTooltip: true
+    });
 }
 
 function renderLiveFeed(feed) {
     const tbody = document.getElementById("live-feed-body");
+    const colSpan = isPrivileged ? 6 : 5;
     if (!feed || feed.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center;">No maintenance updates yet.</td></tr>';
+        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="muted" style="text-align:center;">No updates recorded yet.</td></tr>`;
         return;
     }
     tbody.innerHTML = feed.map(item => {
-        const readingsHtml = item.readings.map(r =>
-            `<span style="display:inline-block; margin-right:8px;"><small class="muted">${r.name}:</small> <strong>${r.value}</strong>${r.unit || ""}</span>`
-        ).join("");
+        const readingsHtml = item.readings.length
+            ? item.readings.map(r => `<span style="display:inline-block; margin-right:8px;"><small class="muted">${r.name}:</small> <strong>${r.value}</strong>${r.unit || ""}</span>`).join("")
+            : '<span class="muted">—</span>';
         const editBadge = item.updated_by ? `<br><span class="badge badge-edit">Edited by ${item.updated_by}</span>` : "";
-        let mtypeBadge = "";
-        if (item.maintenance_type && item.maintenance_type !== "General") {
-            const cls = item.maintenance_type === "Electrical" ? "badge-elec" : "badge-mech";
-            mtypeBadge = ` <span class="badge ${cls}">${item.maintenance_type}</span>`;
-        }
-        const eqUrl = selectedDept ? `${item.equipment_url}?dept=${encodeURIComponent(selectedDept)}` : item.equipment_url;
+        const mcls = item.is_electrical ? "badge-elec" : "badge-cm";
+        const mtypeBadge = ` <span class="badge ${mcls}">${item.maintenance_type}</span>`;
+        const descHtml = item.description ? `<br><span class="muted">${item.description}</span>` : "";
+        const actionCell = isPrivileged ? `<td><a href="${item.edit_url}" class="btn btn-sm btn-outline">Edit</a></td>` : "";
         return `
             <tr>
                 <td>${item.logged_at}</td>
                 <td>
                     <span class="badge badge-unit">Unit ${item.unit_no}</span>${mtypeBadge}<br>
-                    <a href="${eqUrl}"><strong>${item.equipment_name}</strong></a><br>
+                    <a href="${item.equipment_url}"><strong>${item.equipment_name}</strong></a><br>
                     <small class="muted"><code>${item.tag_no}</code></small>
                 </td>
-                <td><strong>${item.work_type}</strong><br><span class="muted">${item.description}</span></td>
+                <td><strong>${item.work_type}</strong>${descHtml}</td>
                 <td>${readingsHtml}</td>
                 <td>${item.created_by}${editBadge}</td>
-                <td><a href="${item.edit_url}" class="btn btn-sm btn-outline">Edit</a></td>
+                ${actionCell}
             </tr>
         `;
     }).join("");
 }
 
-async function refreshLiveFeed() {
+async function refreshLiveDashboard(animate = true) {
     try {
         const resp = await fetch(buildLiveUrl());
         if (!resp.ok) return;
         const data = await resp.json();
+        lastDashPayload = data;
+        syncParameterDropdown(data.datasets);
+        renderDashboardChart(data, animate);
         renderLiveFeed(data.feed);
     } catch (err) {
         console.error("Live refresh error:", err);
     }
 }
 
-window.addEventListener("lakvijaya:live-update", function() {
-    refreshLiveFeed();
+["dash-unit-filter", "dash-group-filter", "dash-eq-filter", "dash-range-filter"].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("change", function () {
+        if (id === "dash-unit-filter" || id === "dash-group-filter") {
+            syncEquipmentOptions();
+        }
+        refreshLiveDashboard(true);
+    });
+});
+
+const dashParamEl = document.getElementById("dash-param-filter");
+if (dashParamEl) {
+    dashParamEl.addEventListener("change", function () {
+        if (lastDashPayload) {
+            renderDashboardChart(lastDashPayload, false);
+        }
+    });
+}
+
+if (document.getElementById("dashboardLiveChart")) {
+    refreshLiveDashboard(true);
+}
+
+window.addEventListener("lakvijaya:live-update", function () {
+    refreshLiveDashboard(true);
 });
 </script>
 {% endblock %}

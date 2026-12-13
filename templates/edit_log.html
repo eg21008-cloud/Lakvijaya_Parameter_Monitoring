@@ -1,12 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Edit Maintenance Log #{{ log.id }} — Lakvijaya 6kV Monitoring{% endblock %}
+{% block title %}Edit Record #{{ log.id }} — Lakvijaya 6kV Monitoring{% endblock %}
+
+{% set current_sec = 'Electrical Maintenance' if log.maintenance_type in ('Electrical', 'Electrical Maintenance') else 'Condition Monitoring' %}
+{% block body_class %}{{ 'theme-electrical' if current_sec == 'Electrical Maintenance' else 'theme-cm' }}{% endblock %}
 
 {% block content %}
 <div class="card">
     <div class="muted">
         <a href="{{ url_for('equipment_detail', equipment_id=equipment.id) }}">← Back to {{ equipment.tag_no }}</a>
     </div>
-    <h2 style="margin:6px 0 4px;">Edit Maintenance Record #{{ log.id }}</h2>
+    <h2 style="margin:6px 0 4px;">Edit Record #{{ log.id }}</h2>
     <div class="muted">
         {{ equipment.name }} (<code>{{ equipment.tag_no }}</code>) • Originally logged by <strong>{{ log.created_by }}</strong> on {{ log.logged_at.strftime('%Y-%m-%d %H:%M') }}
     </div>
@@ -14,23 +17,28 @@
 
 <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:18px; align-items:start;">
     <div class="card" style="margin-bottom:0;">
-        <h3 style="margin-top:0;">Update Maintenance Work &amp; 6 Parameters</h3>
+        <h3 style="margin-top:0;">Update Activity &amp; Parameters</h3>
         <form method="POST" action="{{ url_for('edit_log', log_id=log.id) }}">
             <div style="margin-bottom:10px;">
-                <label for="maintenance_type">Maintenance Type</label>
+                <label for="maintenance_type">Employee Section</label>
                 <select id="maintenance_type" name="maintenance_type">
-                    {% for mopt in ['Electrical', 'Mechanical', 'General'] %}
-                        <option value="{{ mopt }}" {{ 'selected' if log.maintenance_type == mopt else '' }}>{{ mopt }}{% if mopt != 'General' %} Maintenance{% endif %}</option>
-                    {% endfor %}
+                    <option value="Condition Monitoring" {{ 'selected' if current_sec == 'Condition Monitoring' else '' }}>Condition Monitoring</option>
+                    <option value="Electrical Maintenance" {{ 'selected' if current_sec == 'Electrical Maintenance' else '' }}>Electrical Maintenance</option>
                 </select>
             </div>
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
                 <div>
-                    <label for="work_type">Maintenance Activity</label>
+                    <label id="work_type_label" for="work_type">
+                        {{ 'Maintenance Activity' if current_sec == 'Electrical Maintenance' else 'Inspection Activity' }}
+                    </label>
                     <select id="work_type" name="work_type">
-                        {% for option in ['Daily Inspection', 'Preventive Maintenance', 'Breakdown / Corrective', 'Lubrication / Greasing', '6kV IR / Megger Test', 'Vibration / Temp Check'] %}
+                        {% set opts = ELECTRICAL_ACTIVITIES if current_sec == 'Electrical Maintenance' else CM_ACTIVITIES %}
+                        {% for option in opts %}
                             <option value="{{ option }}" {{ 'selected' if log.work_type == option else '' }}>{{ option }}</option>
                         {% endfor %}
+                        {% if log.work_type and log.work_type not in opts %}
+                            <option value="{{ log.work_type }}" selected>{{ log.work_type }}</option>
+                        {% endif %}
                     </select>
                 </div>
                 <div>
@@ -44,16 +52,16 @@
             </div>
 
             <div style="margin-bottom:10px;">
-                <label for="description">Maintenance Work Description</label>
-                <textarea id="description" name="description" rows="3" required>{{ log.description }}</textarea>
+                <label for="description">Description (Optional)</label>
+                <textarea id="description" name="description" rows="3">{{ log.description }}</textarea>
             </div>
 
             <div style="margin-bottom:12px;">
-                <label for="remarks">Remarks</label>
+                <label for="remarks">Remarks (Optional)</label>
                 <input type="text" id="remarks" name="remarks" value="{{ log.remarks or '' }}">
             </div>
 
-            <h4 style="margin:12px 0 8px; border-top:1px solid var(--border); padding-top:10px;">Parameter Values</h4>
+            <h4 style="margin:12px 0 8px; border-top:1px solid var(--border); padding-top:10px;">Parameter Values (Optional)</h4>
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:12px;">
                 {% for param in parameters %}
                     {% set reading = readings_map.get(param.id) %}
@@ -67,7 +75,7 @@
                             id="param_{{ param.id }}"
                             name="param_{{ param.id }}"
                             value="{{ reading.value if reading else '' }}"
-                            required
+                            placeholder="Optional"
                         >
                     </div>
                 {% endfor %}
@@ -110,4 +118,31 @@
         {% endif %}
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CM_ACTIVITIES = {{ CM_ACTIVITIES|list|tojson }};
+const ELECTRICAL_ACTIVITIES = {{ ELECTRICAL_ACTIVITIES|list|tojson }};
+const mtypeSelect = document.getElementById("maintenance_type");
+const workLabel = document.getElementById("work_type_label");
+const workSelect = document.getElementById("work_type");
+
+if (mtypeSelect) {
+    mtypeSelect.addEventListener("change", function () {
+        const isElec = this.value === "Electrical Maintenance";
+        document.body.classList.remove("theme-electrical", "theme-cm", "theme-mechanical");
+        document.body.classList.add(isElec ? "theme-electrical" : "theme-cm");
+        if (workLabel) {
+            workLabel.textContent = isElec ? "Maintenance Activity" : "Inspection Activity";
+        }
+        if (workSelect) {
+            const opts = isElec ? ELECTRICAL_ACTIVITIES : CM_ACTIVITIES;
+            const prev = workSelect.value;
+            workSelect.innerHTML = opts.map(o => `<option value="${o}">${o}</option>`).join("");
+            if (opts.includes(prev)) workSelect.value = prev;
+        }
+    });
+}
+</script>
 {% endblock %}

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import csv
 from functools import wraps
 import io
@@ -7,6 +7,13 @@ import os
 from threading import Condition
 from urllib.parse import quote_plus, urlparse
 
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+
+
+
 from dotenv import load_dotenv
 from flask import (
     Flask,
@@ -14,7 +21,7 @@ from flask import (
     abort,
     flash,
     jsonify,
-    redirect,gfjgfjgf
+    redirect,
     render_template,
     request,
     stream_with_context,
@@ -37,30 +44,79 @@ load_dotenv(override=True)
 _live_condition = Condition()
 _live_version = 1
 
-MAINTENANCE_DEPTS = {
-    "electrical": "Electrical Maintenance",
-    "mechanical": "Mechanical Maintenance",
+ROLE_LABELS = {
+    "admin": "Admin",
+    "engineer": "Engineer",
+    "electrical_technician": "Electrical Maintenance Technician",
+    "cm_technician": "Condition Monitoring Technician",
+    "technician": "Technician",
 }
-DEPT_TO_MAINTENANCE_TYPE = {
-    "electrical": "Electrical",
-    "mechanical": "Mechanical",
+ALL_ROLES = ("admin", "engineer", "electrical_technician", "cm_technician")
+TECHNICIAN_ROLES = ("electrical_technician", "cm_technician", "technician")
+PRIVILEGED_ROLES = ("admin", "engineer")
+
+EMPLOYEE_SECTIONS = ("Condition Monitoring", "Electrical Maintenance")
+CM_ACTIVITIES = (
+    "Daily Inspection",
+    "Weekly Inspection",
+    "Monthly Inspection",
+    "Annual Inspection",
+    "Special Inspection",
+)
+ELECTRICAL_ACTIVITIES = (
+    "Daily Maintenance",
+    "Weekly Maintenance",
+    "Monthly Maintenance",
+    "Yearly Maintenance",
+    "Special Maintenance",
+)
+TIME_RANGES = {
+    "1d": ("1 Day", timedelta(days=1)),
+    "1w": ("1 Week", timedelta(days=7)),
+    "1m": ("1 Month", timedelta(days=30)),
+    "3m": ("3 Months", timedelta(days=90)),
+    "6m": ("6 Months", timedelta(days=180)),
+    "1y": ("1 Year", timedelta(days=365)),
 }
 
 
-def _normalize_dept(raw: str | None) -> str | None:
+def _normalize_section(raw: str | None, default: str = "Condition Monitoring") -> str:
     val = (raw or "").strip().lower()
-    return val if val in MAINTENANCE_DEPTS else None
-
-
-def _normalize_maintenance_type(raw: str | None, default: str = "General") -> str:
-    val = (raw or "").strip().lower()
-    if val in ("electrical", "electrical maintenance"):
-        return "Electrical"
-    if val in ("mechanical", "mechanical maintenance"):
-        return "Mechanical"
-    if val == "general":
-        return "General"
+    if val in ("electrical", "electrical maintenance", "electrical_maintenance"):
+        return "Electrical Maintenance"
+    if val in (
+        "condition monitoring",
+        "condition_monitoring",
+        "cm",
+        "mechanical",
+        "mechanical maintenance",
+        "general",
+    ):
+        return "Condition Monitoring"
     return default
+
+
+def _is_electrical_section(raw: str | None) -> bool:
+    return (raw or "").strip().lower() in ("electrical", "electrical maintenance", "electrical_maintenance")
+
+
+def _user_locked_section(user) -> str | None:
+    if not user or not getattr(user, "is_authenticated", False):
+        return None
+    if user.role == "electrical_technician":
+        return "Electrical Maintenance"
+    if user.role in ("cm_technician", "technician"):
+        return "Condition Monitoring"
+    return None
+
+
+def _time_range_cutoff(range_key: str | None) -> tuple[str, datetime]:
+    key = (range_key or "1m").strip().lower()
+    if key not in TIME_RANGES:
+        key = "1m"
+    _, delta = TIME_RANGES[key]
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - delta
+    return key, cutoff
 
 
 def notify_live_update() -> None:
@@ -105,6 +161,23 @@ def admin_required(fn):
         return fn(*args, **kwargs)
 
     return wrapper
+
+
+def roles_required(*roles):
+    def decorator(fn):
+        @wraps(fn)
+        @login_required
+        def wrapper(*args, **kwargs):
+            if current_user.role not in roles:
+                if request.path.startswith("/api/"):
+                    return jsonify({"error": "You do not have permission for this action."}), 403
+                flash("You do not have permission to access that feature.", "danger")
+                return redirect(url_for("home"))
+            return fn(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
 
 
 def _build_database_uri() -> str:
@@ -163,6 +236,25 @@ def create_app(test_config: dict | None = None) -> Flask:
         if not app._db_ready:
             store.init_and_seed()
             app._db_ready = True
+        if request.endpoint != "login" and not current_user.is_authenticated:
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Authentication required. Please sign in first."}), 401
+            return redirect(url_for("login", next=request.full_path.rstrip("?")))
+
+    @app.context_processor
+    def inject_role_context():
+        is_auth = bool(getattr(current_user, "is_authenticated", False))
+        role = current_user.role if is_auth else None
+        return {
+            "ROLE_LABELS": ROLE_LABELS,
+            "EMPLOYEE_SECTIONS": EMPLOYEE_SECTIONS,
+            "CM_ACTIVITIES": CM_ACTIVITIES,
+            "ELECTRICAL_ACTIVITIES": ELECTRICAL_ACTIVITIES,
+            "TIME_RANGES": TIME_RANGES,
+            "is_technician": is_auth and role in TECHNICIAN_ROLES,
+            "is_privileged": is_auth and role in PRIVILEGED_ROLES,
+            "locked_section": _user_locked_section(current_user) if is_auth else None,
+        }
 
     def _external_equipment_url(equipment) -> str:
         base_url = os.getenv("PUBLIC_BASE_URL", "").strip().rstrip("/")
@@ -170,6 +262,65 @@ def create_app(test_config: dict | None = None) -> Flask:
         if base_url:
             return f"{base_url}{path}"
         return url_for("scan_equipment", tag_no=equipment.tag_no, _external=True)
+
+    def _build_point_meta(log) -> dict:
+        section_label = _normalize_section(getattr(log, "maintenance_type", None))
+        is_elec = _is_electrical_section(getattr(log, "maintenance_type", None))
+        return {
+            "id": log.id,
+            "equipment_id": log.equipment_id,
+            "equipment_name": log.equipment.name if log.equipment else "",
+            "tag_no": log.equipment.tag_no if log.equipment else "",
+            "unit_no": log.equipment.unit_no if log.equipment else None,
+            "logged_at": _format_dt(log.logged_at),
+            "section": section_label,
+            "is_electrical": is_elec,
+            "work_type": log.work_type,
+            "status": log.status,
+            "created_by": log.created_by,
+            "description": log.description or "",
+            "remarks": log.remarks or "",
+        }
+
+    def _build_parameter_datasets(parameters, logs_asc) -> list[dict]:
+        palette = [
+            "#0f4c81",
+            "#00897b",
+            "#e65100",
+            "#6a1b9a",
+            "#c62828",
+            "#2e7d32",
+            "#0277bd",
+            "#ad1457",
+            "#558b2f",
+            "#4e342e",
+        ]
+        series = {p.id: [] for p in parameters}
+        for log in logs_asc:
+            by_param = {r.parameter_id: r.value for r in log.readings}
+            for p in parameters:
+                series[p.id].append(by_param.get(p.id))
+
+        datasets = []
+        for idx, p in enumerate(parameters):
+            color = palette[idx % len(palette)]
+            label = f"{p.param_name} ({p.unit})" if p.unit else p.param_name
+            datasets.append(
+                {
+                    "parameter_id": p.id,
+                    "param_name": p.param_name,
+                    "unit": p.unit,
+                    "label": label,
+                    "data": series[p.id],
+                    "borderColor": color,
+                    "backgroundColor": color + "22",
+                    "min_limit": p.min_limit,
+                    "max_limit": p.max_limit,
+                    "tension": 0.25,
+                    "spanGaps": True,
+                }
+            )
+        return datasets
 
     def _serialize_log(log, parameters) -> dict:
         readings_by_param = {r.parameter_id: r.value for r in log.readings}
@@ -191,12 +342,14 @@ def create_app(test_config: dict | None = None) -> Flask:
                     "out_of_range": out_of_range,
                 }
             )
+        raw_mtype = getattr(log, "maintenance_type", "Condition Monitoring")
         return {
             "id": log.id,
             "equipment_id": log.equipment_id,
-            "maintenance_type": getattr(log, "maintenance_type", "General") or "General",
+            "maintenance_type": _normalize_section(raw_mtype),
+            "is_electrical": _is_electrical_section(raw_mtype),
             "work_type": log.work_type,
-            "description": log.description,
+            "description": log.description or "",
             "remarks": log.remarks or "",
             "status": log.status,
             "created_by": log.created_by,
@@ -208,59 +361,31 @@ def create_app(test_config: dict | None = None) -> Flask:
             "edit_url": url_for("edit_log", log_id=log.id),
         }
 
-    def _build_equipment_chart_payload(equipment, limit: int = 20) -> dict:
+    def _build_equipment_chart_payload(equipment, time_range: str | None = "1m") -> dict:
         parameters = list(equipment.group.parameters)
-        logs_desc = store.list_logs(equipment_id=equipment.id, limit=limit)
-        logs_asc = list(reversed(logs_desc))
+        range_key, cutoff = _time_range_cutoff(time_range)
+        logs_asc = store.list_logs(
+            equipment_id=equipment.id, since=cutoff, limit=1000, asc=True
+        )
+        logs_desc = store.list_logs(equipment_id=equipment.id, limit=50)
 
-        labels = []
-        work_notes = []
-        series = {p.id: [] for p in parameters}
-
-        for log in logs_asc:
-            labels.append(log.logged_at.strftime("%m-%d %H:%M"))
-            work_notes.append(f"{log.work_type}: {log.description[:60]}")
-            by_param = {r.parameter_id: r.value for r in log.readings}
-            for p in parameters:
-                series[p.id].append(by_param.get(p.id))
-
-        palette = [
-            "#0f4c81",
-            "#00897b",
-            "#e65100",
-            "#6a1b9a",
-            "#c62828",
-            "#2e7d32",
-            "#0277bd",
-            "#ad1457",
-            "#558b2f",
-            "#4e342e",
+        labels = [_format_dt(log.logged_at) for log in logs_asc]
+        point_meta = [_build_point_meta(log) for log in logs_asc]
+        electrical_indices = [idx for idx, meta in enumerate(point_meta) if meta["is_electrical"]]
+        work_notes = [
+            f"[{m['section']}] {m['work_type']}" + (f": {m['description'][:60]}" if m["description"] else "")
+            for m in point_meta
         ]
-        datasets = []
-        for idx, p in enumerate(parameters):
-            color = palette[idx % len(palette)]
-            label = f"{p.param_name} ({p.unit})" if p.unit else p.param_name
-            datasets.append(
-                {
-                    "parameter_id": p.id,
-                    "param_name": p.param_name,
-                    "unit": p.unit,
-                    "label": label,
-                    "data": series[p.id],
-                    "borderColor": color,
-                    "backgroundColor": color + "22",
-                    "min_limit": p.min_limit,
-                    "max_limit": p.max_limit,
-                    "tension": 0.25,
-                    "spanGaps": True,
-                }
-            )
+        datasets = _build_parameter_datasets(parameters, logs_asc)
 
         return {
             "equipment_id": equipment.id,
             "tag_no": equipment.tag_no,
+            "range": range_key,
             "labels": labels,
             "work_notes": work_notes,
+            "point_meta": point_meta,
+            "electrical_indices": electrical_indices,
             "datasets": datasets,
             "logs": [_serialize_log(l, parameters) for l in logs_desc],
         }
@@ -280,7 +405,8 @@ def create_app(test_config: dict | None = None) -> Flask:
                     flash("Your account is deactivated. Contact an administrator.", "danger")
                     return render_template("login.html", next_url=next_url)
                 login_user(user, remember=True)
-                flash(f"Signed in as {user.full_name} ({user.role}).", "success")
+                role_label = ROLE_LABELS.get(user.role, user.role)
+                flash(f"Signed in as {user.full_name} ({role_label}).", "success")
                 if _is_safe_next_url(next_url):
                     return redirect(next_url)
                 if user.role == "admin":
@@ -291,35 +417,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         return render_template("login.html", next_url=next_url)
 
     @app.route("/register", methods=["GET", "POST"])
+    @admin_required
     def register():
-        if current_user.is_authenticated:
-            return redirect(url_for("home"))
-
-        if request.method == "POST":
-            full_name = request.form.get("full_name", "").strip()
-            username = request.form.get("username", "").strip()
-            password = request.form.get("password", "")
-            confirm = request.form.get("confirm_password", "")
-
-            if not full_name or not username or not password:
-                flash("All fields are required.", "danger")
-                return render_template("register.html")
-            if len(password) < 6:
-                flash("Password must be at least 6 characters.", "danger")
-                return render_template("register.html")
-            if password != confirm:
-                flash("Passwords do not match.", "danger")
-                return render_template("register.html")
-            if store.get_user_by_username(username):
-                flash(f"Username '{username}' is already taken.", "danger")
-                return render_template("register.html")
-
-            user = store.create_user(username=username, full_name=full_name, password=password, role="technician")
-            login_user(user, remember=True)
-            flash(f"Account created! Signed in as {user.full_name} (technician).", "success")
-            return redirect(url_for("home"))
-
-        return render_template("register.html")
+        return redirect(url_for("admin_panel") + "#users")
 
     @app.route("/profile", methods=["GET", "POST"])
     @login_required
@@ -352,14 +452,11 @@ def create_app(test_config: dict | None = None) -> Flask:
     def logout():
         logout_user()
         flash("You have been signed out.", "info")
-        return redirect(url_for("home"))
+        return redirect(url_for("login"))
 
     @app.route("/")
     def home():
-        selected_dept = _normalize_dept(request.args.get("dept"))
-        selected_dept_label = MAINTENANCE_DEPTS.get(selected_dept)
-        selected_maintenance_type = DEPT_TO_MAINTENANCE_TYPE.get(selected_dept)
-
+        step_param = (request.args.get("step") or "").strip().lower()
         selected_unit = request.args.get("unit", type=int)
         if selected_unit not in (1, 2, 3):
             selected_unit = None
@@ -369,37 +466,30 @@ def create_app(test_config: dict | None = None) -> Flask:
         groups = catalog["groups_list"]
         selected_group = catalog["groups_by_id"].get(selected_group_id) if selected_group_id else None
 
-        # Determine active flow step (1..4)
-        if not selected_dept:
-            flow_step = 1
-        elif not selected_unit:
-            flow_step = 2
-        elif not selected_group:
-            flow_step = 3
-        else:
+        # Flow:
+        # 1: Dashboard (left: Condition Monitoring card, right: Live Parameter Trend)
+        # 2: Select Unit (1, 2, 3)
+        # 3: Select Equipment Type (ID Fan, FD Fan, PA Fan, etc.)
+        # 4: Select Model A / B
+        if selected_group and selected_unit:
             flow_step = 4
+        elif selected_unit:
+            flow_step = 3
+        elif step_param == "units" or selected_group:
+            flow_step = 2
+        else:
+            flow_step = 1
 
-        dept_cards = []
+        cm_latest_log = None
         unit_cards = []
         group_cards = []
         model_cards = []
 
         if flow_step == 1:
-            for dept_key, dept_label in MAINTENANCE_DEPTS.items():
-                mtype = DEPT_TO_MAINTENANCE_TYPE[dept_key]
-                d_logs = store.list_logs(maintenance_type=mtype, limit=1, catalog=catalog)
-                dept_cards.append(
-                    {
-                        "key": dept_key,
-                        "label": dept_label,
-                        "maintenance_type": mtype,
-                        "latest_log": d_logs[0] if d_logs else None,
-                    }
-                )
+            latest_list = store.list_logs(limit=1, catalog=catalog)
+            cm_latest_log = latest_list[0] if latest_list else None
         else:
-            latest_by_eq = store.get_latest_logs_by_equipment(
-                maintenance_type=selected_maintenance_type, catalog=catalog
-            )
+            latest_by_eq = store.get_latest_logs_by_equipment(catalog=catalog)
             if flow_step == 2:
                 for u in (1, 2, 3):
                     u_eqs = [e for e in catalog["eq_by_id"].values() if e.unit_no == u]
@@ -430,29 +520,31 @@ def create_app(test_config: dict | None = None) -> Flask:
         recent_logs = store.list_logs(
             unit_no=selected_unit,
             group_id=selected_group.id if selected_group else None,
-            maintenance_type=selected_maintenance_type,
             limit=10,
             catalog=catalog,
         )
         total_equipments, total_logs = store.counts()
+        now_utc = datetime.now(timezone.utc).date()
+        default_start_date = (now_utc - timedelta(days=30)).strftime("%Y-%m-%d")
+        default_end_date = now_utc.strftime("%Y-%m-%d")
 
         return render_template(
             "dashboard.html",
             flow_step=flow_step,
-            selected_dept=selected_dept,
-            selected_dept_label=selected_dept_label,
-            selected_maintenance_type=selected_maintenance_type,
             selected_unit=selected_unit,
             selected_group=selected_group,
-            dept_cards=dept_cards,
+            cm_latest_log=cm_latest_log,
             unit_cards=unit_cards,
             group_cards=group_cards,
             model_cards=model_cards,
             groups=groups,
+            all_equipments=list(catalog["eq_by_id"].values()),
             recent_logs=recent_logs,
             total_equipments=total_equipments,
             total_logs=total_logs,
             backend_name=store.backend_name,
+            default_start_date=default_start_date,
+            default_end_date=default_end_date,
         )
 
     @app.route("/group/<int:group_id>")
@@ -460,9 +552,6 @@ def create_app(test_config: dict | None = None) -> Flask:
         group = store.get_group(group_id)
         if not group:
             abort(404)
-        selected_dept = _normalize_dept(request.args.get("dept"))
-        selected_dept_label = MAINTENANCE_DEPTS.get(selected_dept)
-        selected_maintenance_type = DEPT_TO_MAINTENANCE_TYPE.get(selected_dept)
         selected_unit = request.args.get("unit", type=int)
         if selected_unit not in (1, 2, 3):
             selected_unit = None
@@ -471,7 +560,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             equipments = [e for e in equipments if e.unit_no == selected_unit]
         parameters = group.parameters
 
-        latest_by_eq = store.get_latest_logs_by_equipment(maintenance_type=selected_maintenance_type)
+        latest_by_eq = store.get_latest_logs_by_equipment()
         return render_template(
             "group_detail.html",
             group=group,
@@ -479,8 +568,6 @@ def create_app(test_config: dict | None = None) -> Flask:
             parameters=parameters,
             latest_by_eq=latest_by_eq,
             selected_unit=selected_unit,
-            selected_dept=selected_dept,
-            selected_dept_label=selected_dept_label,
         )
 
     @app.route("/scan/<tag_no>")
@@ -495,11 +582,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         equipment = store.get_equipment(equipment_id)
         if not equipment:
             abort(404)
-        selected_dept = _normalize_dept(request.args.get("dept"))
-        selected_dept_label = MAINTENANCE_DEPTS.get(selected_dept)
-        default_maintenance_type = DEPT_TO_MAINTENANCE_TYPE.get(selected_dept, "Electrical")
+        locked_sec = _user_locked_section(current_user)
+        default_section = locked_sec or _normalize_section(
+            request.args.get("section"), default="Condition Monitoring"
+        )
         parameters = equipment.group.parameters
-        logs = store.list_logs(equipment_id=equipment.id, limit=30)
+        logs = store.list_logs(equipment_id=equipment.id, limit=50)
         qr_target_url = _external_equipment_url(equipment)
         return render_template(
             "equipment_detail.html",
@@ -507,9 +595,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             parameters=parameters,
             logs=logs,
             qr_target_url=qr_target_url,
-            selected_dept=selected_dept,
-            selected_dept_label=selected_dept_label,
-            default_maintenance_type=default_maintenance_type,
+            default_section=default_section,
+            locked_section=locked_sec,
         )
 
     @app.route("/equipment/<int:equipment_id>/qr.png")
@@ -533,6 +620,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         return Response(buf.getvalue(), mimetype="image/png")
 
     @app.route("/qr-labels")
+    @roles_required("engineer", "admin")
     def qr_labels():
         selected_unit = request.args.get("unit", type=int)
         selected_group = request.args.get("group_id", type=int)
@@ -554,7 +642,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         equipment = store.get_equipment(equipment_id)
         if not equipment:
             return jsonify({"error": "Equipment not found"}), 404
-        return jsonify(_build_equipment_chart_payload(equipment))
+        time_range = request.args.get("range", "1m")
+        return jsonify(_build_equipment_chart_payload(equipment, time_range=time_range))
 
     @app.route("/api/equipment/<int:equipment_id>/logs", methods=["POST"])
     def api_create_log(equipment_id: int):
@@ -569,14 +658,21 @@ def create_app(test_config: dict | None = None) -> Flask:
         if data is None:
             data = request.form.to_dict()
 
-        work_type = (data.get("work_type") or "Daily Inspection").strip()
-        maintenance_type = _normalize_maintenance_type(data.get("maintenance_type"), default="General")
+        locked_sec = _user_locked_section(current_user)
+        if locked_sec:
+            maintenance_type = locked_sec
+        else:
+            maintenance_type = _normalize_section(
+                data.get("maintenance_type") or data.get("employee_section"),
+                default="Condition Monitoring",
+            )
+
+        default_work = "Daily Maintenance" if maintenance_type == "Electrical Maintenance" else "Daily Inspection"
+        work_type = (data.get("work_type") or default_work).strip()
         description = (data.get("description") or "").strip()
         remarks = (data.get("remarks") or "").strip()
         status = (data.get("status") or "Completed").strip()
-
-        if not description:
-            return jsonify({"error": "Maintenance work description is required."}), 400
+        time_range = data.get("range") or request.args.get("range", "1m")
 
         parameters = equipment.group.parameters
         raw_values = data.get("parameters") if isinstance(data.get("parameters"), dict) else {}
@@ -587,7 +683,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             if raw_val is None:
                 raw_val = data.get(f"param_{param.id}")
             if raw_val is None or str(raw_val).strip() == "":
-                return jsonify({"error": f"Please enter a numeric value for {param.param_name}."}), 400
+                continue
             try:
                 num_val = float(raw_val)
             except (TypeError, ValueError):
@@ -606,13 +702,15 @@ def create_app(test_config: dict | None = None) -> Flask:
         )
         notify_live_update()
 
-        payload = _build_equipment_chart_payload(equipment)
-        payload["message"] = f"Maintenance activity and {len(parameters)} parameters saved!"
+        payload = _build_equipment_chart_payload(equipment, time_range=time_range)
+        payload["message"] = (
+            f"Saved ({maintenance_type} • {work_type}) with {len(parsed_readings)} parameter reading(s)!"
+        )
         payload["created_log_id"] = log.id
         return jsonify(payload), 201
 
     @app.route("/log/<int:log_id>/edit", methods=["GET", "POST"])
-    @login_required
+    @roles_required("engineer", "admin")
     def edit_log(log_id: int):
         log = store.get_log(log_id)
         if not log:
@@ -622,8 +720,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         readings_map = {r.parameter_id: r for r in log.readings}
 
         if request.method == "POST":
-            new_maintenance_type = _normalize_maintenance_type(
-                request.form.get("maintenance_type"), default=log.maintenance_type
+            new_maintenance_type = _normalize_section(
+                request.form.get("maintenance_type"), default=_normalize_section(log.maintenance_type)
             )
             new_work_type = request.form.get("work_type", log.work_type).strip()
             new_description = request.form.get("description", "").strip()
@@ -631,19 +729,12 @@ def create_app(test_config: dict | None = None) -> Flask:
             new_status = request.form.get("status", log.status).strip()
             edit_note = request.form.get("edit_note", "").strip()
 
-            if not new_description:
-                flash("Maintenance work description cannot be empty.", "danger")
-                return render_template(
-                    "edit_log.html",
-                    log=log,
-                    equipment=equipment,
-                    parameters=parameters,
-                    readings_map=readings_map,
-                )
-
-            param_values: list[tuple[int, float]] = []
+            param_values: list[tuple[int, float | None]] = []
             for param in parameters:
                 raw_val = request.form.get(f"param_{param.id}", "").strip()
+                if raw_val == "":
+                    param_values.append((param.id, None))
+                    continue
                 try:
                     new_val = float(raw_val)
                 except ValueError:
@@ -688,65 +779,87 @@ def create_app(test_config: dict | None = None) -> Flask:
     def api_dashboard_live():
         unit_no = request.args.get("unit", type=int)
         group_id = request.args.get("group_id", type=int)
-        dept = _normalize_dept(request.args.get("dept"))
-        maintenance_type = DEPT_TO_MAINTENANCE_TYPE.get(dept)
+        equipment_id = request.args.get("equipment_id", type=int)
+        range_key, cutoff = _time_range_cutoff(request.args.get("range", "1m"))
 
-        recent_logs = store.list_logs(
-            unit_no=unit_no, group_id=group_id, maintenance_type=maintenance_type, limit=15
+        catalog = store._load_catalog()
+        if equipment_id and equipment_id in catalog["eq_by_id"]:
+            eq = catalog["eq_by_id"][equipment_id]
+            unit_no = eq.unit_no
+            group_id = eq.group_id
+
+        chart_logs = store.list_logs(
+            unit_no=unit_no,
+            group_id=group_id,
+            equipment_id=equipment_id,
+            since=cutoff,
+            limit=1000,
+            asc=True,
+            catalog=catalog,
         )
-        chart_logs = list(reversed(recent_logs))
+        recent_logs = store.list_logs(
+            unit_no=unit_no,
+            group_id=group_id,
+            equipment_id=equipment_id,
+            limit=15,
+            catalog=catalog,
+        )
 
-        labels = [
-            f"{l.equipment.tag_no} ({l.logged_at.strftime('%m-%d %H:%M')})" for l in chart_logs
+        labels = [_format_dt(l.logged_at) for l in chart_logs]
+        point_meta = [_build_point_meta(l) for l in chart_logs]
+        electrical_indices = [idx for idx, m in enumerate(point_meta) if m["is_electrical"]]
+        work_notes = [
+            f"{m['equipment_name']} • [{m['section']}] {m['work_type']}"
+            + (f": {m['description'][:60]}" if m["description"] else "")
+            for m in point_meta
         ]
 
-        max_order = 6
-        for l in chart_logs:
-            for r in l.readings:
-                if r.parameter and r.parameter.display_order > max_order:
-                    max_order = r.parameter.display_order
+        if group_id and group_id in catalog["groups_by_id"]:
+            group_params = list(catalog["groups_by_id"][group_id].parameters)
+            datasets = _build_parameter_datasets(group_params, chart_logs)
+        else:
+            max_order = 6
+            for l in chart_logs:
+                for r in l.readings:
+                    if r.parameter and r.parameter.display_order > max_order:
+                        max_order = r.parameter.display_order
+            palette = [
+                "#0f4c81",
+                "#00897b",
+                "#e65100",
+                "#6a1b9a",
+                "#c62828",
+                "#2e7d32",
+                "#0277bd",
+                "#ad1457",
+                "#558b2f",
+                "#4e342e",
+            ]
+            order_series = {order: [] for order in range(1, max_order + 1)}
+            for l in chart_logs:
+                by_order = {}
+                for r in l.readings:
+                    if r.parameter:
+                        by_order[r.parameter.display_order] = r.value
+                for order in range(1, max_order + 1):
+                    order_series[order].append(by_order.get(order))
 
-        palette = [
-            "#0f4c81",
-            "#00897b",
-            "#e65100",
-            "#6a1b9a",
-            "#c62828",
-            "#2e7d32",
-            "#0277bd",
-            "#ad1457",
-            "#558b2f",
-            "#4e342e",
-        ]
-        order_series = {order: [] for order in range(1, max_order + 1)}
-        order_labels = {order: f"Parameter {order}" for order in range(1, max_order + 1)}
-
-        for l in chart_logs:
-            by_order = {}
-            for r in l.readings:
-                if not r.parameter:
-                    continue
-                by_order[r.parameter.display_order] = r.value
-                if group_id:
-                    order_labels[r.parameter.display_order] = (
-                        f"{r.parameter.param_name} ({r.parameter.unit})"
-                        if r.parameter.unit
-                        else r.parameter.param_name
-                    )
-            for order in range(1, max_order + 1):
-                order_series[order].append(by_order.get(order))
-
-        datasets = [
-            {
-                "label": order_labels[order],
-                "data": order_series[order],
-                "borderColor": palette[(order - 1) % len(palette)],
-                "backgroundColor": palette[(order - 1) % len(palette)] + "22",
-                "tension": 0.25,
-                "spanGaps": True,
-            }
-            for order in range(1, max_order + 1)
-        ]
+            datasets = [
+                {
+                    "parameter_id": order,
+                    "param_name": f"Parameter {order}",
+                    "unit": "",
+                    "label": f"Parameter {order}",
+                    "data": order_series[order],
+                    "borderColor": palette[(order - 1) % len(palette)],
+                    "backgroundColor": palette[(order - 1) % len(palette)] + "22",
+                    "min_limit": None,
+                    "max_limit": None,
+                    "tension": 0.25,
+                    "spanGaps": True,
+                }
+                for order in range(1, max_order + 1)
+            ]
 
         feed = [
             {
@@ -756,9 +869,10 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "equipment_name": l.equipment.name,
                 "group_name": l.equipment.group.group_name,
                 "unit_no": l.equipment.unit_no,
-                "maintenance_type": getattr(l, "maintenance_type", "General") or "General",
+                "maintenance_type": _normalize_section(getattr(l, "maintenance_type", None)),
+                "is_electrical": _is_electrical_section(getattr(l, "maintenance_type", None)),
                 "work_type": l.work_type,
-                "description": l.description,
+                "description": l.description or "",
                 "status": l.status,
                 "created_by": l.created_by,
                 "logged_at": _format_dt(l.logged_at),
@@ -783,8 +897,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         return jsonify(
             {
                 "version": _live_version,
+                "range": range_key,
                 "total_logs": total_logs,
                 "labels": labels,
+                "work_notes": work_notes,
+                "point_meta": point_meta,
+                "electrical_indices": electrical_indices,
                 "datasets": datasets,
                 "feed": feed,
             }
@@ -835,9 +953,6 @@ def create_app(test_config: dict | None = None) -> Flask:
                         "equipment_url": url_for(
                             "equipment_detail",
                             equipment_id=n.equipment_id,
-                            dept=n.maintenance_type.lower()
-                            if n.maintenance_type in ("Electrical", "Mechanical")
-                            else None,
                         ),
                     }
                     for n in items
@@ -846,13 +961,10 @@ def create_app(test_config: dict | None = None) -> Flask:
         )
 
     @app.route("/settings/parameters", methods=["GET", "POST"])
-    @login_required
+    @roles_required("engineer", "admin")
     def parameters_settings():
         groups = store.list_groups(include_inactive_params=True)
         if request.method == "POST":
-            if current_user.role not in ("engineer", "admin"):
-                flash("Only Engineers or Admins can rename parameters or change limits.", "danger")
-                return redirect(url_for("parameters_settings"))
 
             updates = []
             for g in groups:
@@ -876,11 +988,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         return render_template("parameters_admin.html", groups=groups)
 
     @app.route("/equipments/add", methods=["POST"])
-    @login_required
+    @roles_required("engineer", "admin")
     def add_equipment():
-        if current_user.role not in ("engineer", "admin"):
-            flash("Only Engineers or Admins can add equipments.", "danger")
-            return redirect(request.referrer or url_for("home"))
 
         group_id = request.form.get("group_id", type=int)
         unit_no = request.form.get("unit_no", type=int)
@@ -931,9 +1040,9 @@ def create_app(test_config: dict | None = None) -> Flask:
         username = request.form.get("username", "").strip()
         full_name = request.form.get("full_name", "").strip()
         password = request.form.get("password", "")
-        role = request.form.get("role", "technician").strip()
-        if role not in ("admin", "engineer", "technician"):
-            role = "technician"
+        role = request.form.get("role", "cm_technician").strip()
+        if role not in ALL_ROLES:
+            role = "cm_technician"
 
         if not username or not full_name or len(password) < 6:
             flash("Provide username, full name, and a password (min 6 chars).", "danger")
@@ -943,7 +1052,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             return redirect(url_for("admin_panel") + "#users")
 
         store.create_user(username=username, full_name=full_name, password=password, role=role)
-        flash(f"Created user '{username}' with role '{role}'.", "success")
+        flash(f"Created user '{username}' with role '{ROLE_LABELS.get(role, role)}'.", "success")
         return redirect(url_for("admin_panel") + "#users")
 
     @app.route("/admin/users/<int:user_id>/update", methods=["POST"])
@@ -959,7 +1068,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
         store.update_user(
             user_id=user_id,
-            role=role if role in ("admin", "engineer", "technician") else None,
+            role=role if role in ALL_ROLES else None,
             is_active=is_active,
             new_password=new_password or None,
         )
@@ -1088,7 +1197,219 @@ def create_app(test_config: dict | None = None) -> Flask:
         flash("Parameter deleted.", "info")
         return redirect(url_for("admin_panel") + "#parameters")
 
+    @app.route("/export")
+    @roles_required("engineer", "admin")
+    def export_page():
+        groups = store.list_groups()
+        now_utc = datetime.now(timezone.utc).date()
+        default_start = (now_utc - timedelta(days=30)).strftime("%Y-%m-%d")
+        default_end = now_utc.strftime("%Y-%m-%d")
+        return render_template(
+            "export.html",
+            groups=groups,
+            default_start_date=default_start,
+            default_end_date=default_end,
+        )
+
+    def _parse_export_date_range():
+        start_raw = (request.args.get("start_date") or "").strip()
+        end_raw = (request.args.get("end_date") or "").strip()
+        since = None
+        until = None
+        if start_raw:
+            try:
+                since = datetime.strptime(start_raw, "%Y-%m-%d")
+            except ValueError:
+                flash("Invalid Start Date format.", "danger")
+                return None, None, False
+        if end_raw:
+            try:
+                until = datetime.strptime(end_raw, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
+            except ValueError:
+                flash("Invalid End Date format.", "danger")
+                return None, None, False
+        if since and until and since > until:
+            flash("Start Date cannot be after End Date.", "danger")
+            return None, None, False
+        return since, until, True
+
+    def _style_worksheet(ws, headers: list[str], rows: list[list]):
+        ws.append(headers)
+        header_fill = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="solid")
+        header_font = Font(bold=True, color="FFFFFF")
+        for col_idx in range(1, len(headers) + 1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = Alignment(horizontal="center", vertical="center")
+        ws.freeze_panes = "A2"
+
+        for r in rows:
+            ws.append(r)
+
+        for col_idx, header in enumerate(headers, start=1):
+            max_len = len(str(header))
+            for row_idx in range(2, len(rows) + 2):
+                val = ws.cell(row=row_idx, column=col_idx).value
+                if val is not None:
+                    max_len = max(max_len, len(str(val)))
+            ws.column_dimensions[get_column_letter(col_idx)].width = min(max(max_len + 3, 12), 42)
+
+    @app.route("/export/excel")
+    @roles_required("engineer", "admin")
+    def export_excel():
+        since, until, ok = _parse_export_date_range()
+        if not ok:
+            return redirect(request.referrer or url_for("export_page"))
+
+        unit_no = request.args.get("unit", type=int)
+        if unit_no not in (1, 2, 3):
+            unit_no = None
+        group_id = request.args.get("group_id", type=int)
+
+        catalog = store._load_catalog(include_inactive_params=True)
+        logs = store.list_logs(
+            unit_no=unit_no,
+            group_id=group_id,
+            since=since,
+            until=until,
+            limit=None,
+            asc=True,
+            catalog=catalog,
+        )
+
+        wb = Workbook()
+        ws_all = wb.active
+        ws_all.title = "All Parameter Data"
+
+        selected_group = catalog["groups_by_id"].get(group_id) if group_id else None
+        if selected_group:
+            param_cols = [
+                f"{p.param_name} ({p.unit})" if p.unit else p.param_name for p in selected_group.parameters
+            ]
+        else:
+            max_order = 6
+            for l in logs:
+                for r in l.readings:
+                    if r.parameter and r.parameter.display_order > max_order:
+                        max_order = r.parameter.display_order
+            param_cols = [f"Parameter {i}" for i in range(1, max_order + 1)]
+
+        all_headers = [
+            "Log ID",
+            "Date & Time",
+            "Unit",
+            "Equipment Group",
+            "Equipment Name",
+            "Tag No",
+            "Voltage",
+            "Employee Section",
+            "Activity",
+            "Status",
+            "Description",
+            "Remarks",
+            *param_cols,
+            "Logged By",
+            "Updated By",
+            "Updated At",
+        ]
+
+        all_rows = []
+        for l in logs:
+            if selected_group:
+                by_pid = {r.parameter_id: r.value for r in l.readings}
+                p_vals = [by_pid.get(p.id, "") for p in selected_group.parameters]
+            else:
+                by_order = {
+                    r.parameter.display_order: r.value for r in l.readings if r.parameter is not None
+                }
+                p_vals = [by_order.get(i, "") for i in range(1, len(param_cols) + 1)]
+
+            all_rows.append(
+                [
+                    l.id,
+                    _format_dt(l.logged_at),
+                    f"Unit {l.equipment.unit_no}",
+                    l.equipment.group.group_name,
+                    l.equipment.name,
+                    l.equipment.tag_no,
+                    l.equipment.voltage_kv,
+                    _normalize_section(getattr(l, "maintenance_type", None)),
+                    l.work_type,
+                    l.status,
+                    l.description or "",
+                    l.remarks or "",
+                    *p_vals,
+                    l.created_by,
+                    l.updated_by or "",
+                    _format_dt(l.updated_at),
+                ]
+            )
+        _style_worksheet(ws_all, all_headers, all_rows)
+
+        if not selected_group:
+            logs_by_group: dict[int, list] = {}
+            for l in logs:
+                logs_by_group.setdefault(l.equipment.group_id, []).append(l)
+            for grp in catalog["groups_list"]:
+                grp_logs = logs_by_group.get(grp.id, [])
+                if not grp_logs:
+                    continue
+                sheet_name = "".join(c for c in grp.group_name if c not in r'[]:*?/\\')[:31] or f"Group {grp.id}"
+                ws_grp = wb.create_sheet(title=sheet_name)
+                grp_param_headers = [
+                    f"{p.param_name} ({p.unit})" if p.unit else p.param_name for p in grp.parameters
+                ]
+                grp_headers = [
+                    "Log ID",
+                    "Date & Time",
+                    "Unit",
+                    "Equipment Name",
+                    "Tag No",
+                    "Employee Section",
+                    "Activity",
+                    "Status",
+                    "Description",
+                    "Remarks",
+                    *grp_param_headers,
+                    "Logged By",
+                ]
+                grp_rows = []
+                for l in grp_logs:
+                    by_pid = {r.parameter_id: r.value for r in l.readings}
+                    grp_rows.append(
+                        [
+                            l.id,
+                            _format_dt(l.logged_at),
+                            f"Unit {l.equipment.unit_no}",
+                            l.equipment.name,
+                            l.equipment.tag_no,
+                            _normalize_section(getattr(l, "maintenance_type", None)),
+                            l.work_type,
+                            l.status,
+                            l.description or "",
+                            l.remarks or "",
+                            *[by_pid.get(p.id, "") for p in grp.parameters],
+                            l.created_by,
+                        ]
+                    )
+                _style_worksheet(ws_grp, grp_headers, grp_rows)
+
+        out = io.BytesIO()
+        wb.save(out)
+        out.seek(0)
+
+        start_lbl = since.strftime("%Y-%m-%d") if since else "all"
+        end_lbl = until.strftime("%Y-%m-%d") if until else "latest"
+        filename = f"lakvijaya_6kv_parameters_{start_lbl}_to_{end_lbl}.xlsx"
+        return Response(
+            out.getvalue(),
+            mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename={filename}"},
+        )
+
     @app.route("/export/csv")
+    @roles_required("engineer", "admin")
     def export_csv():
         logs = store.list_logs(limit=500)
         max_order = 6
@@ -1107,8 +1428,8 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "Group",
                 "Tag No",
                 "Voltage",
-                "Maintenance Type",
-                "Work Type",
+                "Employee Section",
+                "Activity",
                 "Description",
                 "Status",
                 *[f"Param {i}" for i in range(1, max_order + 1)],
@@ -1129,9 +1450,9 @@ def create_app(test_config: dict | None = None) -> Flask:
                     l.equipment.group.group_name,
                     l.equipment.tag_no,
                     l.equipment.voltage_kv,
-                    getattr(l, "maintenance_type", "General") or "General",
+                    _normalize_section(getattr(l, "maintenance_type", None)),
                     l.work_type,
-                    l.description,
+                    l.description or "",
                     l.status,
                     *[by_order.get(i, "") for i in range(1, max_order + 1)],
                     l.created_by,

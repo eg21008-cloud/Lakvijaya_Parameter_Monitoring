@@ -37,7 +37,7 @@ class AppUser(UserMixin):
         username: str,
         full_name: str,
         password_hash: str,
-        role: str = "technician",
+        role: str = "cm_technician",
         active: bool = True,
     ):
         self.id = int(id)
@@ -125,7 +125,7 @@ class LogDTO:
     status: str
     created_by: str
     logged_at: datetime
-    maintenance_type: str = "General"
+    maintenance_type: str = "Condition Monitoring"
     updated_by: str | None = None
     updated_at: datetime | None = None
     equipment: EquipmentDTO | None = None
@@ -150,10 +150,34 @@ class NotificationDTO:
 
 
 def _ensure_default_admin_sql() -> None:
+    changed = False
     if not User.query.filter_by(username="admin").first():
         admin = User(username="admin", full_name="System Administrator", role="admin", is_active=True)
         admin.set_password("admin123")
         db.session.add(admin)
+        changed = True
+    if User.query.filter(User.role.in_(["electrical_technician", "cm_technician"])).count() == 0:
+        if not User.query.filter_by(username="elec_tech").first():
+            elec_tech = User(
+                username="elec_tech",
+                full_name="Electrical Maintenance Technician",
+                role="electrical_technician",
+                is_active=True,
+            )
+            elec_tech.set_password("tech123")
+            db.session.add(elec_tech)
+            changed = True
+        if not User.query.filter_by(username="cm_tech").first():
+            cm_tech = User(
+                username="cm_tech",
+                full_name="Condition Monitoring Technician",
+                role="cm_technician",
+                is_active=True,
+            )
+            cm_tech.set_password("tech123")
+            db.session.add(cm_tech)
+            changed = True
+    if changed:
         db.session.commit()
 
 
@@ -227,7 +251,7 @@ class SQLStore:
     def list_users(self) -> list[AppUser]:
         return [self._to_user(u) for u in User.query.order_by(User.id).all()]
 
-    def create_user(self, username: str, full_name: str, password: str, role: str = "technician") -> AppUser:
+    def create_user(self, username: str, full_name: str, password: str, role: str = "cm_technician") -> AppUser:
         u = User(username=username, full_name=full_name, role=role, is_active=True)
         u.set_password(password)
         db.session.add(u)
@@ -493,7 +517,7 @@ class SQLStore:
         maintenance_type: str,
         work_type: str,
         status: str,
-        param_values: list[tuple[int, float]],
+        param_values: list[tuple[int, float | None]],
         actor: str,
         now: datetime,
         is_edit: bool = False,
@@ -501,6 +525,8 @@ class SQLStore:
         pmap = {p.id: p for p in (eq.group.parameters if eq.group else [])}
         alerts: list[str] = []
         for pid, val in param_values:
+            if val is None:
+                continue
             p = pmap.get(int(pid))
             if not p:
                 continue
@@ -565,7 +591,10 @@ class SQLStore:
         group_id: int | None = None,
         equipment_id: int | None = None,
         maintenance_type: str | None = None,
-        limit: int = 30,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        limit: int | None = 30,
+        asc: bool = False,
         catalog: dict[str, Any] | None = None,
     ) -> list[LogDTO]:
         q = MaintenanceLog.query.join(Equipment)
@@ -577,7 +606,17 @@ class SQLStore:
             q = q.filter(MaintenanceLog.equipment_id == equipment_id)
         if maintenance_type:
             q = q.filter(MaintenanceLog.maintenance_type == maintenance_type)
-        rows = q.order_by(MaintenanceLog.logged_at.desc()).limit(limit).all()
+        if since:
+            q = q.filter(MaintenanceLog.logged_at >= since)
+        if until:
+            q = q.filter(MaintenanceLog.logged_at <= until)
+        if asc:
+            q = q.order_by(MaintenanceLog.logged_at.asc(), MaintenanceLog.id.asc())
+        else:
+            q = q.order_by(MaintenanceLog.logged_at.desc(), MaintenanceLog.id.desc())
+        if limit is not None:
+            q = q.limit(limit)
+        rows = q.all()
         return [self._to_log(r) for r in rows]
 
     def get_latest_logs_by_equipment(
@@ -625,10 +664,10 @@ class SQLStore:
         status: str,
         created_by: str,
         param_values: list[tuple[int, float]],
-        maintenance_type: str = "General",
+        maintenance_type: str = "Condition Monitoring",
     ) -> LogDTO:
         now = utcnow()
-        mtype = maintenance_type or "General"
+        mtype = maintenance_type or "Condition Monitoring"
         log = MaintenanceLog(
             equipment_id=int(equipment_id),
             work_type=work_type,
@@ -674,7 +713,7 @@ class SQLStore:
         description: str,
         remarks: str,
         status: str,
-        param_values: list[tuple[int, float]],
+        param_values: list[tuple[int, float | None]],
         edited_by: str,
         edit_note: str,
         maintenance_type: str | None = None,
@@ -685,13 +724,13 @@ class SQLStore:
         changes: dict[str, dict[str, Any]] = {}
         new_mtype = maintenance_type or log.maintenance_type
         if maintenance_type and maintenance_type != log.maintenance_type:
-            changes["maintenance_type"] = {"old": log.maintenance_type, "new": maintenance_type}
+            changes["employee_section"] = {"old": log.maintenance_type, "new": maintenance_type}
             log.maintenance_type = maintenance_type
         if work_type != log.work_type:
             changes["work_type"] = {"old": log.work_type, "new": work_type}
             log.work_type = work_type
-        if description != log.description:
-            changes["description"] = {"old": log.description, "new": description}
+        if description != (log.description or ""):
+            changes["description"] = {"old": log.description or "", "new": description}
             log.description = description
         if remarks != (log.remarks or ""):
             changes["remarks"] = {"old": log.remarks or "", "new": remarks}
@@ -706,6 +745,11 @@ class SQLStore:
             p = params_map.get(pid)
             pname = p.param_name if p else f"Param {pid}"
             existing = readings_map.get(pid)
+            if new_val is None:
+                if existing:
+                    changes[pname] = {"old": float(existing.value), "new": None}
+                    db.session.delete(existing)
+                continue
             if existing:
                 if float(existing.value) != float(new_val):
                     changes[pname] = {"old": float(existing.value), "new": float(new_val)}

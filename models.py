@@ -18,7 +18,7 @@ class User(UserMixin, db.Model):
     full_name = db.Column(db.String(150), nullable=False)
     username = db.Column(db.String(80), unique=True, nullable=False)
     password_hash = db.Column(db.Text, nullable=False)
-    role = db.Column(db.String(30), nullable=False, default="technician")  # technician | engineer | admin
+    role = db.Column(db.String(30), nullable=False, default="cm_technician")  # admin | engineer | electrical_technician | cm_technician
     is_active = db.Column(db.Boolean, default=True, nullable=False)
 
     def set_password(self, password: str) -> None:
@@ -98,8 +98,8 @@ class MaintenanceLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     equipment_id = db.Column(db.Integer, db.ForeignKey("equipments.id"), nullable=False)
     work_type = db.Column(db.String(60), nullable=False, default="Daily Inspection")
-    maintenance_type = db.Column(db.String(30), nullable=False, default="General")
-    description = db.Column(db.Text, nullable=False)
+    maintenance_type = db.Column(db.String(30), nullable=False, default="Condition Monitoring")
+    description = db.Column(db.Text, nullable=False, default="")
     remarks = db.Column(db.Text, nullable=True)
     status = db.Column(db.String(30), nullable=False, default="Completed")
     created_by = db.Column(db.String(120), nullable=False)
@@ -165,7 +165,7 @@ class Notification(db.Model):
     tag_no = db.Column(db.String(60), nullable=False, default="")
     equipment_name = db.Column(db.String(150), nullable=False, default="")
     unit_no = db.Column(db.Integer, nullable=False, default=1)
-    maintenance_type = db.Column(db.String(30), nullable=False, default="General")
+    maintenance_type = db.Column(db.String(30), nullable=False, default="Condition Monitoring")
     title = db.Column(db.String(180), nullable=False)
     message = db.Column(db.Text, nullable=False)
     severity = db.Column(db.String(20), nullable=False, default="info")
@@ -224,13 +224,25 @@ def _make_unique_tag(base_tag: str, exists_fn) -> str:
 
 def seed_initial_data() -> None:
     """Create default users, 6 equipment groups, 3 units x (A & B) per group, and 6 parameters per group if missing."""
-    # 1. Default users for trainee testing
+    # 1. Default users for testing
     if User.query.count() == 0:
         eng = User(username="engineer", full_name="Plant Engineer", role="engineer", is_active=True)
         eng.set_password("engineer123")
-        tech = User(username="technician", full_name="Maintenance Technician", role="technician", is_active=True)
-        tech.set_password("tech123")
-        db.session.add_all([eng, tech])
+        elec_tech = User(
+            username="elec_tech",
+            full_name="Electrical Maintenance Technician",
+            role="electrical_technician",
+            is_active=True,
+        )
+        elec_tech.set_password("tech123")
+        cm_tech = User(
+            username="cm_tech",
+            full_name="Condition Monitoring Technician",
+            role="cm_technician",
+            is_active=True,
+        )
+        cm_tech.set_password("tech123")
+        db.session.add_all([eng, elec_tech, cm_tech])
         db.session.commit()
 
     # 2. Equipment groups (preserve existing rows if already created, rename legacy names)

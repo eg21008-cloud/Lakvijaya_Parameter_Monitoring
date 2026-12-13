@@ -7,7 +7,7 @@
     <title>{% block title %}Lakvijaya 6kV Monitoring{% endblock %}</title>
     <style>
         :root {
-            --name-color: var(--amber) --navy: #244768;
+            --navy: #244768;
             --navy-light: #36648b;
             --accent: #2e7d7b;
             --amber: #c63b3b;
@@ -15,7 +15,7 @@
             --bg: #dce8f3;
             --bg-tint: linear-gradient(180deg, rgba(224, 237, 249, 0.56) 0%, rgba(204, 224, 240, 0.64) 100%);
             --topbar-bg: linear-gradient(135deg, #244768, #36648b);
-            --card: rgba(255, 255, 255, 0.91);
+            --card: rgba(255, 255, 255, 0.92);
             --text: #1b2a3a;
             --muted: #516375;
             --border: rgba(139, 173, 207, 0.55);
@@ -23,23 +23,24 @@
         }
 
         body.theme-electrical {
-            --navy: #143673;
-            --navy-light: #1d4ed8;
+            --navy: #1e3a8a;
+            --navy-light: #2563eb;
             --accent: #d97706;
-            --bg-tint: linear-gradient(180deg, rgba(219, 234, 254, 0.62) 0%, rgba(191, 219, 254, 0.70) 100%);
-            --topbar-bg: linear-gradient(135deg, #0f2957, #1d4ed8);
-            --border: rgba(59, 130, 246, 0.36);
-            --card-top: #1d4ed8;
+            --bg-tint: linear-gradient(180deg, rgba(219, 234, 254, 0.72) 0%, rgba(191, 219, 254, 0.78) 100%);
+            --topbar-bg: linear-gradient(135deg, #172554, #1d4ed8);
+            --border: rgba(37, 99, 235, 0.42);
+            --card-top: #2563eb;
         }
 
+        body.theme-cm,
         body.theme-mechanical {
-            --navy: #0f443f;
-            --navy-light: #0f766e;
-            --accent: #b45309;
-            --bg-tint: linear-gradient(180deg, rgba(204, 251, 241, 0.58) 0%, rgba(186, 230, 225, 0.68) 100%);
-            --topbar-bg: linear-gradient(135deg, #0d3b37, #0f766e);
-            --border: rgba(20, 184, 166, 0.38);
-            --card-top: #0f766e;
+            --navy: #064e3b;
+            --navy-light: #0d9488;
+            --accent: #0f766e;
+            --bg-tint: linear-gradient(180deg, rgba(204, 251, 241, 0.68) 0%, rgba(167, 243, 208, 0.72) 100%);
+            --topbar-bg: linear-gradient(135deg, #064e3b, #0d9488);
+            --border: rgba(13, 148, 136, 0.42);
+            --card-top: #0d9488;
         }
 
         * {
@@ -357,11 +358,12 @@
         }
 
         .badge-elec {
-            background: #dbeafe;
-            color: #1e40af;
-            border: 1px solid #93c5fd;
+            background: #fef3c7;
+            color: #92400e;
+            border: 1px solid #f59e0b;
         }
 
+        .badge-cm,
         .badge-mech {
             background: #ccfbf1;
             color: #115e59;
@@ -556,30 +558,25 @@
     {% block head_extra %}{% endblock %}
 </head>
 
-<body
-    class="{% block body_class %}{% if selected_dept == 'electrical' %}theme-electrical{% elif selected_dept == 'mechanical' %}theme-mechanical{% endif %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}">
     <header class="topbar">
         <div class="brand">
             <a href="{{ url_for('home') }}" class="brand-title">Lakvijaya Power Plant — 6kV Monitoring</a>
-            <span class="brand-sub">Norochcholai Units 1, 2 &amp; 3 • Maintenance &amp; Daily Parameters</span>
+            <span class="brand-sub">Norochcholai Units 1, 2 &amp; 3 • Condition Monitoring &amp; Parameters</span>
         </div>
         <nav class="nav-links">
+            {% if current_user.is_authenticated %}
             <a href="{{ url_for('home') }}">Dashboard</a>
+            {% if is_privileged %}
             <a href="{{ url_for('qr_labels') }}">QR Labels</a>
             <a href="{{ url_for('parameters_settings') }}">Parameters</a>
-            <a href="{{ url_for('export_csv') }}">Export CSV</a>
-
-            {% if current_user.is_authenticated %}
+            <a href="{{ url_for('export_page') }}">Export Excel</a>
+            {% endif %}
             {% if current_user.role == 'admin' %}
             <a href="{{ url_for('admin_panel') }}" style="background:#00897b; font-weight:700;">Admin Panel</a>
             {% endif %}
-            <a href="{{ url_for('profile') }}" title="View profile">{{ current_user.full_name }} ({{ current_user.role
-                }})</a>
+            <a href="{{ url_for('profile') }}" title="View profile">{{ current_user.full_name }} ({{ ROLE_LABELS.get(current_user.role, current_user.role) }})</a>
             <a href="{{ url_for('logout') }}">Logout</a>
-            {% else %}
-            <a href="{{ url_for('login', next=request.path) }}">Sign In</a>
-            <a href="{{ url_for('register') }}">Register</a>
-            {% endif %}
 
             <div class="notif-wrap">
                 <button type="button" id="notif-bell-btn" class="notif-btn" title="Notifications"
@@ -602,6 +599,9 @@
                     </div>
                 </div>
             </div>
+            {% else %}
+            <a href="{{ url_for('login', next=request.path) }}">Sign In</a>
+            {% endif %}
         </nav>
     </header>
 
@@ -629,6 +629,7 @@
     <script>
         (function () {
             const bellBtn = document.getElementById("notif-bell-btn");
+            if (!bellBtn) return;
             const popover = document.getElementById("notif-popover");
             const badge = document.getElementById("notif-badge");
             const listEl = document.getElementById("notif-list");

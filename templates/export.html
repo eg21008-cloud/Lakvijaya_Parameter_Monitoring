@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Export Parameter Data (Excel) — Lakvijaya 6kV Monitoring{% endblock %}
+
+{% block content %}
+<div style="max-width: 680px; margin: 20px auto;">
+    <div class="card">
+        <div class="muted" style="margin-bottom:6px;">
+            <a href="{{ url_for('home') }}">← Back to Dashboard</a>
+        </div>
+        <h2 style="margin:0 0 6px;">Export Parameter Data to Excel (.xlsx)</h2>
+        <p class="muted" style="margin:0 0 18px;">
+            Select the date range (and optional Unit or Equipment Type) to download all recorded parameters and maintenance logs as an Excel workbook.
+        </p>
+
+        <form method="GET" action="{{ url_for('export_excel') }}">
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:14px;">
+                <div>
+                    <label for="start_date">From Date</label>
+                    <input type="date" id="start_date" name="start_date" value="{{ default_start_date }}" required>
+                </div>
+                <div>
+                    <label for="end_date">To Date</label>
+                    <input type="date" id="end_date" name="end_date" value="{{ default_end_date }}" required>
+                </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px; margin-bottom:18px;">
+                <div>
+                    <label for="export_unit">Unit (Optional)</label>
+                    <select id="export_unit" name="unit">
+                        <option value="">All Units (1, 2 &amp; 3)</option>
+                        <option value="1">Unit 1</option>
+                        <option value="2">Unit 2</option>
+                        <option value="3">Unit 3</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="export_group">Equipment Type (Optional)</label>
+                    <select id="export_group" name="group_id">
+                        <option value="">All Equipment Types</option>
+                        {% for g in groups %}
+                            <option value="{{ g.id }}">{{ g.group_name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+
+            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                <button type="submit" class="btn btn-accent" style="flex:1;">Download Excel File (.xlsx)</button>
+                <a href="{{ url_for('home') }}" class="btn btn-outline">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
