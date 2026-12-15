@@ -798,3 +798,65 @@ class SQLStore:
 
     def counts(self) -> tuple[int, int]:
         return Equipment.query.count(), MaintenanceLog.query.count()
+
+    def get_storage_usage(self, limit_bytes: int = 1024 * 1024 * 1024) -> dict[str, Any]:
+        dialect = db.engine.dialect.name
+        try:
+            if dialect == "postgresql":
+                used_bytes = int(
+                    db.session.execute(text("SELECT pg_database_size(current_database())")).scalar() or 0
+                )
+            else:
+                used_bytes = int(
+                    db.session.execute(
+                        text("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()")
+                    ).scalar()
+                    or 0
+                )
+        except Exception:
+            used_bytes = 0
+
+        used_mb = round(used_bytes / (1024 * 1024), 2)
+        limit_mb = round(limit_bytes / (1024 * 1024), 2)
+        percent = round(min((used_bytes / limit_bytes) * 100.0, 100.0), 2) if limit_bytes > 0 else 0.0
+
+        return {
+            "dialect": dialect,
+            "used_bytes": used_bytes,
+            "limit_bytes": limit_bytes,
+            "used_mb": used_mb,
+            "limit_mb": limit_mb,
+            "percent": percent,
+            "logs_count": MaintenanceLog.query.count(),
+            "readings_count": ParameterReading.query.count(),
+            "edits_count": EditHistory.query.count(),
+            "notifications_count": Notification.query.count(),
+        }
+
+    def clear_user_inputs(self) -> dict[str, int]:
+        cleared = {
+            "logs": MaintenanceLog.query.count(),
+            "readings": ParameterReading.query.count(),
+            "edits": EditHistory.query.count(),
+            "notifications": Notification.query.count(),
+        }
+        dialect = db.engine.dialect.name
+        if dialect == "postgresql":
+            db.session.execute(
+                text(
+                    "TRUNCATE TABLE edit_history, maintenance_parameter_readings, maintenance_logs, notifications RESTART IDENTITY CASCADE"
+                )
+            )
+            db.session.commit()
+        else:
+            EditHistory.query.delete()
+            ParameterReading.query.delete()
+            MaintenanceLog.query.delete()
+            Notification.query.delete()
+            db.session.commit()
+            try:
+                with db.engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+                    conn.execute(text("VACUUM"))
+            except Exception:
+                pass
+        return cleared

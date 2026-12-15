@@ -524,6 +524,11 @@ def create_app(test_config: dict | None = None) -> Flask:
             catalog=catalog,
         )
         total_equipments, total_logs = store.counts()
+        storage_usage = (
+            store.get_storage_usage()
+            if (flow_step == 1 and current_user.role in PRIVILEGED_ROLES)
+            else None
+        )
         now_utc = datetime.now(timezone.utc).date()
         default_start_date = (now_utc - timedelta(days=30)).strftime("%Y-%m-%d")
         default_end_date = now_utc.strftime("%Y-%m-%d")
@@ -542,6 +547,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             recent_logs=recent_logs,
             total_equipments=total_equipments,
             total_logs=total_logs,
+            storage_usage=storage_usage,
             backend_name=store.backend_name,
             default_start_date=default_start_date,
             default_end_date=default_end_date,
@@ -1188,6 +1194,35 @@ def create_app(test_config: dict | None = None) -> Flask:
         notify_live_update()
         flash("Parameters updated.", "success")
         return redirect(url_for("admin_panel") + "#parameters")
+
+    @app.route("/api/storage-usage")
+    @roles_required("engineer", "admin")
+    def api_storage_usage():
+        return jsonify(store.get_storage_usage())
+
+    @app.route("/admin/clear-inputs", methods=["POST"])
+    @admin_required
+    def admin_clear_inputs():
+        admin_username = (request.form.get("admin_username") or "").strip()
+        admin_password = request.form.get("admin_password") or ""
+
+        if not admin_username or not admin_password:
+            flash("Enter your admin username and password to confirm clearing database inputs.", "danger")
+            return redirect(url_for("home"))
+
+        if admin_username != current_user.username or not current_user.check_password(admin_password):
+            flash("Invalid admin username or password. Database input data was NOT cleared.", "danger")
+            return redirect(url_for("home"))
+
+        cleared = store.clear_user_inputs()
+        notify_live_update()
+        flash(
+            f"Cleared logged input data ({cleared['logs']} logs, {cleared['readings']} readings, "
+            f"{cleared['edits']} edits, {cleared['notifications']} notifications). "
+            "Users, equipments, and parameter definitions were preserved.",
+            "success",
+        )
+        return redirect(url_for("home"))
 
     @app.route("/admin/parameters/<int:param_id>/delete", methods=["POST"])
     @admin_required

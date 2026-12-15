@@ -132,71 +132,128 @@
         {% endif %}
     </div>
 
-    <!-- Right Column: Live Parameter Trend Graph -->
-    <div class="card" style="margin-bottom:0;">
-        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-            <div>
-                <h3 style="margin:0;"><span class="live-dot"></span>Live Parameter Trend</h3>
-                <span class="muted" style="font-size:0.82rem;">Hover over any point on the graph to view date, time, crew &amp; parameter values</span>
+    <!-- Right Column: Live Parameter Trend Graph + Storage Meter (Admin/Engineer) -->
+    <div>
+        <div class="card" style="margin-bottom:{{ '18px' if is_privileged else '0' }};">
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                <div>
+                    <h3 style="margin:0;"><span class="live-dot"></span>Live Parameter Trend</h3>
+                    <span class="muted" style="font-size:0.82rem;">Hover over any point on the graph to view date, time, crew &amp; parameter values</span>
+                </div>
+                <span class="elec-legend-pill">⚡ Electrical Crew Attended</span>
             </div>
-            <span class="elec-legend-pill">⚡ Electrical Crew Attended</span>
+
+            <div class="chart-filters">
+                <div>
+                    <label for="dash-unit-filter">Unit</label>
+                    <select id="dash-unit-filter">
+                        <option value="">All Units</option>
+                        <option value="1">Unit 1</option>
+                        <option value="2">Unit 2</option>
+                        <option value="3">Unit 3</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="dash-group-filter">Equipment Type</label>
+                    <select id="dash-group-filter">
+                        <option value="">All Types</option>
+                        {% for g in groups %}
+                            <option value="{{ g.id }}">{{ g.group_name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="dash-eq-filter">Equipment (A/B)</label>
+                    <select id="dash-eq-filter">
+                        <option value="">All Equipments</option>
+                        {% for eq in all_equipments %}
+                            <option value="{{ eq.id }}" data-unit="{{ eq.unit_no }}" data-group="{{ eq.group_id }}">{{ eq.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="dash-param-filter">Parameter</label>
+                    <select id="dash-param-filter">
+                        <option value="all">All Parameters</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="dash-range-filter">Time Range</label>
+                    <select id="dash-range-filter">
+                        <option value="1d">1 Day</option>
+                        <option value="1w">1 Week</option>
+                        <option value="1m" selected>1 Month</option>
+                        <option value="3m">3 Months</option>
+                        <option value="6m">6 Months</option>
+                        <option value="1y">1 Year</option>
+                    </select>
+                </div>
+            </div>
+
+            <div style="position:relative; height:440px;">
+                <canvas id="dashboardLiveChart"></canvas>
+            </div>
+            <p id="dash-chart-empty" class="muted" style="display:none; text-align:center; margin-top:10px;">
+                No parameter logs found for the selected filter and time range.
+            </p>
         </div>
 
-        <div class="chart-filters">
-            <div>
-                <label for="dash-unit-filter">Unit</label>
-                <select id="dash-unit-filter">
-                    <option value="">All Units</option>
-                    <option value="1">Unit 1</option>
-                    <option value="2">Unit 2</option>
-                    <option value="3">Unit 3</option>
-                </select>
-            </div>
-            <div>
-                <label for="dash-group-filter">Equipment Type</label>
-                <select id="dash-group-filter">
-                    <option value="">All Types</option>
-                    {% for g in groups %}
-                        <option value="{{ g.id }}">{{ g.group_name }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label for="dash-eq-filter">Equipment (A/B)</label>
-                <select id="dash-eq-filter">
-                    <option value="">All Equipments</option>
-                    {% for eq in all_equipments %}
-                        <option value="{{ eq.id }}" data-unit="{{ eq.unit_no }}" data-group="{{ eq.group_id }}">{{ eq.name }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label for="dash-param-filter">Parameter</label>
-                <select id="dash-param-filter">
-                    <option value="all">All Parameters</option>
-                </select>
-            </div>
-            <div>
-                <label for="dash-range-filter">Time Range</label>
-                <select id="dash-range-filter">
-                    <option value="1d">1 Day</option>
-                    <option value="1w">1 Week</option>
-                    <option value="1m" selected>1 Month</option>
-                    <option value="3m">3 Months</option>
-                    <option value="6m">6 Months</option>
-                    <option value="1y">1 Year</option>
-                </select>
+        {% if is_privileged and storage_usage %}
+        {% set bar_color = '#dc2626' if storage_usage.percent >= 90 else ('#d97706' if storage_usage.percent >= 70 else '#0d9488') %}
+        <div id="storage-meter-card" class="card" style="margin-bottom:0;">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px;">
+                <div style="flex:1; min-width:240px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+                        <strong style="font-size:0.95rem;">Neon Database Storage Usage</strong>
+                        <span id="storage-usage-badge" class="badge badge-unit">
+                            {{ '%.2f'|format(storage_usage.used_mb) }} MB / 1,024 MB ({{ '%.2f'|format(storage_usage.percent) }}%)
+                        </span>
+                    </div>
+                    <div style="width:100%; height:12px; background:#e2e8f0; border-radius:999px; overflow:hidden; margin-bottom:6px;">
+                        <div id="storage-usage-bar" style="height:100%; width:{{ storage_usage.percent if storage_usage.percent > 2 or storage_usage.used_bytes == 0 else 2 }}%; background:{{ bar_color }}; transition:width 0.3s ease;"></div>
+                    </div>
+                    <div id="storage-usage-counts" class="muted" style="font-size:0.8rem;">
+                        1 GB Limit • Logged Inputs: {{ storage_usage.logs_count }} logs, {{ storage_usage.readings_count }} readings, {{ storage_usage.edits_count }} edits
+                    </div>
+                </div>
+                {% if current_user.role == 'admin' %}
+                <div>
+                    <button type="button" id="open-clear-db-btn" class="btn btn-sm" style="background:#dc2626; color:#fff; white-space:nowrap;">
+                        Clear Database Inputs
+                    </button>
+                </div>
+                {% endif %}
             </div>
         </div>
-
-        <div style="position:relative; height:440px;">
-            <canvas id="dashboardLiveChart"></canvas>
-        </div>
-        <p id="dash-chart-empty" class="muted" style="display:none; text-align:center; margin-top:10px;">
-            No parameter logs found for the selected filter and time range.
-        </p>
+        {% endif %}
     </div>
 </div>
+
+{% if current_user.role == 'admin' %}
+<div id="clear-db-modal" style="display:none; position:fixed; inset:0; background:rgba(15, 23, 42, 0.62); z-index:1000; align-items:center; justify-content:center; padding:16px;">
+    <div class="card" style="max-width:440px; width:100%; margin:0; border-top:4px solid #dc2626; box-shadow:0 20px 50px rgba(0,0,0,0.3);">
+        <h3 style="margin:0 0 8px; color:#b91c1c;">Confirm Clear Logged Inputs</h3>
+        <p class="muted" style="margin:0 0 12px; font-size:0.86rem;">
+            This will permanently delete all <strong>logged maintenance/inspection records, parameter readings, edit histories, and notifications</strong>.
+            User accounts, 6kV equipments, and parameter definitions will be preserved.
+        </p>
+        <form method="POST" action="{{ url_for('admin_clear_inputs') }}">
+            <div style="margin-bottom:10px;">
+                <label for="confirm_admin_username">Admin Username</label>
+                <input type="text" id="confirm_admin_username" name="admin_username" required placeholder="Re-enter your admin username" autocomplete="username">
+            </div>
+            <div style="margin-bottom:14px;">
+                <label for="confirm_admin_password">Admin Password</label>
+                <input type="password" id="confirm_admin_password" name="admin_password" required placeholder="Re-enter your admin password" autocomplete="current-password">
+            </div>
+            <div style="display:flex; gap:8px; justify-content:flex-end;">
+                <button type="button" id="cancel-clear-db-btn" class="btn btn-outline">Cancel</button>
+                <button type="submit" class="btn" style="background:#dc2626; color:#fff;">Confirm &amp; Clear Inputs</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
 
 {% elif flow_step == 2 %}
 <div class="card">
@@ -575,8 +632,58 @@ if (document.getElementById("dashboardLiveChart")) {
     refreshLiveDashboard(true);
 }
 
+{% if is_privileged %}
+async function refreshStorageMeter() {
+    const card = document.getElementById("storage-meter-card");
+    if (!card) return;
+    try {
+        const resp = await fetch("/api/storage-usage");
+        if (!resp.ok) return;
+        const s = await resp.json();
+        const badge = document.getElementById("storage-usage-badge");
+        const bar = document.getElementById("storage-usage-bar");
+        const counts = document.getElementById("storage-usage-counts");
+        if (badge) {
+            badge.textContent = `${Number(s.used_mb).toFixed(2)} MB / 1,024 MB (${Number(s.percent).toFixed(2)}%)`;
+        }
+        if (bar) {
+            const widthPct = (s.percent > 2 || s.used_bytes === 0) ? s.percent : 2;
+            bar.style.width = widthPct + "%";
+            bar.style.background = s.percent >= 90 ? "#dc2626" : (s.percent >= 70 ? "#d97706" : "#0d9488");
+        }
+        if (counts) {
+            counts.textContent = `1 GB Limit • Logged Inputs: ${s.logs_count} logs, ${s.readings_count} readings, ${s.edits_count} edits`;
+        }
+    } catch (err) {
+        console.error("Storage meter refresh error:", err);
+    }
+}
+{% endif %}
+
+{% if current_user.role == 'admin' %}
+const clearDbModal = document.getElementById("clear-db-modal");
+const openClearBtn = document.getElementById("open-clear-db-btn");
+const cancelClearBtn = document.getElementById("cancel-clear-db-btn");
+if (clearDbModal && openClearBtn && cancelClearBtn) {
+    openClearBtn.addEventListener("click", function () {
+        clearDbModal.style.display = "flex";
+        const uInput = document.getElementById("confirm_admin_username");
+        if (uInput) uInput.focus();
+    });
+    cancelClearBtn.addEventListener("click", function () {
+        clearDbModal.style.display = "none";
+    });
+    clearDbModal.addEventListener("click", function (e) {
+        if (e.target === clearDbModal) {
+            clearDbModal.style.display = "none";
+        }
+    });
+}
+{% endif %}
+
 window.addEventListener("lakvijaya:live-update", function () {
     refreshLiveDashboard(true);
+    {% if is_privileged %}refreshStorageMeter();{% endif %}
 });
 </script>
 {% endblock %}
