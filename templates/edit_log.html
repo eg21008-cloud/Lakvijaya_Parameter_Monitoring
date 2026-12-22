@@ -61,6 +61,11 @@
                 <input type="text" id="remarks" name="remarks" value="{{ log.remarks or '' }}">
             </div>
 
+            <div style="margin-bottom:12px;">
+                <label for="logged_at">Date &amp; Time</label>
+                <input type="datetime-local" id="logged_at" name="logged_at" value="{{ log.logged_at.strftime('%Y-%m-%dT%H:%M') }}">
+            </div>
+
             <h4 style="margin:12px 0 8px; border-top:1px solid var(--border); padding-top:10px;">Parameter Values (Optional)</h4>
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:12px;">
                 {% for param in parameters %}

@@ -665,8 +665,9 @@ class SQLStore:
         created_by: str,
         param_values: list[tuple[int, float]],
         maintenance_type: str = "Condition Monitoring",
+        logged_at: datetime | None = None,
     ) -> LogDTO:
-        now = utcnow()
+        now = logged_at or utcnow()
         mtype = maintenance_type or "Condition Monitoring"
         log = MaintenanceLog(
             equipment_id=int(equipment_id),
@@ -717,12 +718,24 @@ class SQLStore:
         edited_by: str,
         edit_note: str,
         maintenance_type: str | None = None,
+        logged_at: datetime | None = None,
     ) -> bool:
         log = db.session.get(MaintenanceLog, int(log_id))
         if not log:
             return False
         changes: dict[str, dict[str, Any]] = {}
         new_mtype = maintenance_type or log.maintenance_type
+        if logged_at is not None:
+            new_dt = logged_at.replace(second=0, microsecond=0)
+            old_dt = log.logged_at.replace(second=0, microsecond=0)
+            if new_dt != old_dt:
+                changes["logged_at"] = {
+                    "old": log.logged_at.strftime("%Y-%m-%d %H:%M"),
+                    "new": logged_at.strftime("%Y-%m-%d %H:%M"),
+                }
+                log.logged_at = logged_at
+                for r in log.readings:
+                    r.recorded_at = logged_at
         if maintenance_type and maintenance_type != log.maintenance_type:
             changes["employee_section"] = {"old": log.maintenance_type, "new": maintenance_type}
             log.maintenance_type = maintenance_type

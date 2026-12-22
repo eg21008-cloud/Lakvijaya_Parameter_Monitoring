@@ -4,7 +4,8 @@ from functools import wraps
 import io
 import json
 import os
-from threading import Condition
+from threading import Condition, Lock
+import time
 from urllib.parse import quote_plus, urlparse
 
 from openpyxl import Workbook
@@ -39,7 +40,7 @@ import qrcode
 from models import db
 from storage import SQLStore
 
-load_dotenv(override=True)
+load_dotenv()
 
 _live_condition = Condition()
 _live_version = 1
@@ -180,8 +181,22 @@ def roles_required(*roles):
     return decorator
 
 
+def _parse_optional_datetime(raw: str | None) -> tuple[datetime | None, bool]:
+    if raw is None:
+        return None, True
+    s = str(raw).strip()
+    if s == "":
+        return None, True
+    for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(s, fmt), True
+        except ValueError:
+            continue
+    return None, False
+
+
 def _build_database_uri() -> str:
-    explicit_url = (os.getenv("DATABASE_URL") or "").strip()
+    explicit_url = (os.getenv("DATABASE_URL") or os.getenv("NEON_DATABASE_URL") or "").strip()
     if explicit_url:
         # Hosted providers (Neon, Render, Supabase) hand out postgres:// URLs;
         # SQLAlchemy needs the psycopg (v3) driver spelled out.
@@ -200,13 +215,17 @@ def _build_database_uri() -> str:
 
 def create_app(test_config: dict | None = None) -> Flask:
     if not test_config:
-        load_dotenv(override=True)
+        load_dotenv()
     app = Flask(__name__)
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "lakvijaya-6kv-dev-secret-change-in-prod")
-    app.config["SQLALCHEMY_DATABASE_URI"] = _build_database_uri()
+    db_uri = (test_config or {}).get("SQLALCHEMY_DATABASE_URI") or _build_database_uri()
+    app.config["SQLALCHEMY_DATABASE_URI"] = db_uri
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-    # Free-tier databases drop idle connections; check before reuse.
-    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
+    # Free-tier databases (e.g. Neon) drop idle connections or cold-start slowly.
+    engine_opts: dict = {"pool_pre_ping": True, "pool_recycle": 280}
+    if db_uri.startswith("postgresql"):
+        engine_opts["connect_args"] = {"connect_timeout": 10}
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_opts
 
     if test_config:
         app.config.update(test_config)
@@ -228,14 +247,37 @@ def create_app(test_config: dict | None = None) -> Flask:
         return store.get_user_by_id(int(user_id))
 
     app._db_ready = False
+    db_init_lock = Lock()
+
+    def _ensure_db_ready() -> None:
+        if app._db_ready:
+            return
+        with db_init_lock:
+            if app._db_ready:
+                return
+            last_err = None
+            for attempt in range(3):
+                try:
+                    store.init_and_seed()
+                    app._db_ready = True
+                    return
+                except Exception as exc:
+                    last_err = exc
+                    db.session.rollback()
+                    if attempt < 2:
+                        time.sleep(1.0)
+            raise last_err
+
+    @app.route("/healthz")
+    def healthz():
+        return jsonify({"status": "ok"}), 200
 
     @app.before_request
     def ensure_database_initialized():
-        if request.endpoint == "static":
+        if request.endpoint in ("static", "healthz"):
             return None
         if not app._db_ready:
-            store.init_and_seed()
-            app._db_ready = True
+            _ensure_db_ready()
         if request.endpoint != "login" and not current_user.is_authenticated:
             if request.path.startswith("/api/"):
                 return jsonify({"error": "Authentication required. Please sign in first."}), 401
@@ -680,6 +722,12 @@ def create_app(test_config: dict | None = None) -> Flask:
         status = (data.get("status") or "Completed").strip()
         time_range = data.get("range") or request.args.get("range", "1m")
 
+        custom_logged_at = None
+        if current_user.role in PRIVILEGED_ROLES:
+            custom_logged_at, dt_ok = _parse_optional_datetime(data.get("logged_at"))
+            if not dt_ok:
+                return jsonify({"error": "Invalid Date & Time format. Please select a valid date and time."}), 400
+
         parameters = equipment.group.parameters
         raw_values = data.get("parameters") if isinstance(data.get("parameters"), dict) else {}
 
@@ -705,6 +753,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             status=status,
             created_by=current_user.full_name,
             param_values=parsed_readings,
+            logged_at=custom_logged_at,
         )
         notify_live_update()
 
@@ -734,6 +783,16 @@ def create_app(test_config: dict | None = None) -> Flask:
             new_remarks = request.form.get("remarks", "").strip()
             new_status = request.form.get("status", log.status).strip()
             edit_note = request.form.get("edit_note", "").strip()
+            new_logged_at, dt_ok = _parse_optional_datetime(request.form.get("logged_at"))
+            if not dt_ok:
+                flash("Invalid Date & Time format.", "danger")
+                return render_template(
+                    "edit_log.html",
+                    log=log,
+                    equipment=equipment,
+                    parameters=parameters,
+                    readings_map=readings_map,
+                )
 
             param_values: list[tuple[int, float | None]] = []
             for param in parameters:
@@ -764,6 +823,7 @@ def create_app(test_config: dict | None = None) -> Flask:
                 param_values=param_values,
                 edited_by=current_user.full_name,
                 edit_note=edit_note,
+                logged_at=new_logged_at,
             )
             if changed:
                 notify_live_update()

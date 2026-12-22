@@ -114,10 +114,20 @@
                 <textarea id="description" name="description" rows="2" placeholder="Optional: describe work done, observations, or checks performed..."></textarea>
             </div>
 
-            <div style="margin-bottom:12px;">
+            <div style="margin-bottom:10px;">
                 <label for="remarks">Remarks (Optional)</label>
                 <input type="text" id="remarks" name="remarks" placeholder="Any abnormalities or spare parts used">
             </div>
+
+            {% if is_privileged %}
+            <div style="margin-bottom:12px; padding:10px 12px; border:1px dashed var(--border); border-radius:8px; background:rgba(248, 250, 252, 0.85);">
+                <label for="logged_at">Date &amp; Time (Optional — for adding older/previous readings)</label>
+                <input type="datetime-local" id="logged_at" name="logged_at">
+                <div class="muted" style="font-size:0.78rem; margin-top:4px;">
+                    Leave blank to use current date &amp; time, or pick an older date &amp; time to backfill historical parameter data.
+                </div>
+            </div>
+            {% endif %}
 
             <h4 style="margin:12px 0 6px; border-top:1px solid var(--border); padding-top:10px;">6kV Equipment Parameters (Optional — enter one or more)</h4>
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:14px;">
@@ -413,6 +423,7 @@ if (form) {
             status: formData.get("status"),
             description: formData.get("description") || "",
             remarks: formData.get("remarks") || "",
+            logged_at: formData.get("logged_at") || "",
             range: rangeEl ? rangeEl.value : "1m",
             parameters: {}
         };
